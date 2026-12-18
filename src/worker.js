@@ -47,8 +47,10 @@ function sanitizeSettings(raw, base) {
     if (typeof raw.e2ee === "boolean") s.e2ee = raw.e2ee;
     if (typeof raw.publicRoom === "boolean") s.publicRoom = raw.publicRoom;
     if (typeof raw.hasPassword === "boolean") s.hasPassword = raw.hasPassword;
-    const max = Math.floor(Number(raw.maxPeers));
-    if (Number.isFinite(max)) s.maxPeers = Math.min(MAX_PEERS, Math.max(2, max));
+    // فقط عدد واقعی پذیرفته می‌شود؛ null/رشته/آرایه سقف را بی‌صدا عوض نمی‌کند.
+    if (typeof raw.maxPeers === "number" && Number.isFinite(raw.maxPeers)) {
+      s.maxPeers = Math.min(MAX_PEERS, Math.max(2, Math.floor(raw.maxPeers)));
+    }
   }
   return s;
 }
@@ -104,9 +106,9 @@ function timingSafeEqualHex(a, b) {
 // نام نمایشی: نویسه‌های کنترلی و جهت‌دهنده‌های نامرئی (bidi) حذف می‌شوند تا
 // اسم نتواند رابط بقیه را جابه‌جا یا جعل کند.
 function cleanName(raw) {
-  const cleaned = String(raw || "")
+  const cleaned = [...String(raw || "")
     .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
-    .trim().slice(0, 24).trim();
+    .trim()].slice(0, 24).join("").trim(); // برش روی نویسه، نه واحد UTF-16 (ایموجی نصف نمی‌شود)
   return cleaned || "Guest";
 }
 function isPlainObject(v) {
@@ -1342,7 +1344,7 @@ export class CallRoom {
       // می‌شود؛ عضو plain یا اتاق باز نمی‌تواند متن رمز جعلی در تاریخچه بگذارد.
       if (enc && (!roomSettingsNow.e2ee || att.e2eePlain ||
                   !att.e2eeCapable || !att.e2eePub)) return;
-      const text = enc ? "" : String(msg.text || "").slice(0, 500).trim();
+      const text = enc ? "" : [...String(msg.text || "")].slice(0, 500).join("").trim();
       if (!enc && !text) return;
       if (roomSettingsNow.e2ee && !att.e2eePlain && !enc) {
         this.send(ws, { type: "chat-e2ee-required" });
@@ -1352,10 +1354,16 @@ export class CallRoom {
       if (!times) { this.send(ws, { type: "chat-rate" }); return; }
       ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
         { chatTimes: times }));
+      const prior = (await this.ctx.storage.get("chat")) || [];
+      // بازپخش همان متن رمز (همان فرستنده/دوره/iv) دوباره در تاریخچه نمی‌نشیند
+      // و بقیه را بیرون نمی‌اندازد؛ شناسه‌ی یکتا هم تکراری سمت کلاینت را می‌بندد.
+      if (enc && prior.some((h) => h && h.from === att.id && h.enc &&
+          h.enc.epoch === enc.epoch && h.enc.iv === enc.iv)) return;
       const entry = enc
-        ? { from: att.id, name: att.name, enc, ts: Date.now() }
-        : { from: att.id, name: att.name, text, plain: !!att.e2eePlain, ts: Date.now() };
-      const history = ((await this.ctx.storage.get("chat")) || []).concat(entry).slice(-100);
+        ? { id: crypto.randomUUID(), from: att.id, name: att.name, enc, ts: Date.now() }
+        : { id: crypto.randomUUID(), from: att.id, name: att.name, text,
+            plain: !!att.e2eePlain, ts: Date.now() };
+      const history = prior.concat(entry).slice(-100);
       await this.ctx.storage.put("chat", history);
       this.broadcast(Object.assign({ type: "chat" }, entry));
       return;
@@ -1399,7 +1407,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, att, { hostTimes }));
+      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       const res = await this.setRoomPassword(
         typeof msg.password === "string" ? msg.password : "");
       if (!res.ok) { this.send(ws, { type: "password-too-short" }); return; }
@@ -1417,7 +1425,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, att, { hostTimes }));
+      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       const target = this.pendingList().find((p) => p.att.id === msg.id);
       if (!target) { await this.notifyHostQueue(); return; }
       if (msg.type === "reject") {
@@ -1460,6 +1468,15 @@ export class CallRoom {
         await this.notifyHostQueue();
         return;
       }
+      // رضایت «بدون رمزنگاری» منتظر ممکن است وسط awaitهای بالا رسیده باشد؛
+      // وضعیت تازه خوانده می‌شود تا تأیید آن را بی‌صدا برنگرداند.
+      const freshTarget = target.ws.deserializeAttachment();
+      if (!freshTarget || !freshTarget.pending ||
+          this._closedHandled.has(freshTarget.id)) {
+        await this.notifyHostQueue();
+        return;
+      }
+      target.att = freshTarget;
       // ثبت نهایی بدون await بین بازبینی و serialize (قفل اتاق هم برقرار است).
       const approved = Object.assign({}, target.att, {
         e2eePlain: !!target.att.e2eePlain || !target.att.e2eeCapable || !target.att.e2eePub,
@@ -1507,10 +1524,15 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, att, { hostTimes }));
+      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       const patch = msg.type === "lock" ? { locked: !!msg.locked }
         : (isPlainObject(msg.settings) ? msg.settings : {});
       const before = await this.getSettings();
+      // سقف نفرات پایین‌تر از حاضرهای فعلی نمی‌رود؛ کسی بی‌صدا بیرون نمی‌افتد
+      // و مقدار واقعی به همه برگردانده می‌شود تا میزبان همان را ببیند.
+      if (typeof patch.maxPeers === "number" && Number.isFinite(patch.maxPeers)) {
+        patch.maxPeers = Math.max(patch.maxPeers, this.peers().length);
+      }
       // میزبان رمزنگاری را وسط تماس هم می‌تواند روشن/خاموش کند؛ کلاینت‌ها با
       // دیدن تغییر، اتصال رسانه را از نو می‌سازند تا قفل واقعاً اعمال شود.
       const settings = await this.saveSettings(
@@ -1565,7 +1587,7 @@ export class CallRoom {
       if (typeof msg.id !== "string" || msg.id === att.id) return;
       const target = this.peers().find((p) => p.att.id === msg.id);
       if (!target) return;
-      ws.serializeAttachment(Object.assign({}, att, { host: false, hostTimes }));
+      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { host: false, hostTimes }));
       target.ws.serializeAttachment(Object.assign({}, target.att, { host: true }));
       await this.ctx.storage.put("hostId", target.att.id);
       this.broadcast({ type: "host-changed", hostId: target.att.id, name: target.att.name });
@@ -1578,7 +1600,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, att, { hostTimes }));
+      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       if (typeof msg.id !== "string" || msg.id === att.id) return;
       const target = this.peers().find((p) => p.att.id === msg.id) ||
                      this.pendingList().find((p) => p.att.id === msg.id);
@@ -2988,6 +3010,7 @@ var STRINGS = {
     chatTooLong: "پیام برای ارسال رمزنگاری‌شده خیلی بلنده؛ کوتاه‌ترش کن.",
     plainChatBadge: "⚠️ بدون رمزنگاری",
     passwordChangedPending: "رمز اتاق عوض شد؛ با رمز تازه دوباره وارد شو.",
+    qrFailed: "کیو‌آر برای این لینک ساخته نشد؛ لینک یا کد را بفرست.",
   },
   en: {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
@@ -3098,13 +3121,18 @@ var STRINGS = {
     chatTooLong: "That message is too long to send encrypted; please shorten it.",
     plainChatBadge: "⚠️ unencrypted",
     passwordChangedPending: "The room password changed; rejoin with the new password.",
+    qrFailed: "QR could not be made for this link; send the link or code instead.",
   }
 };
 var lang = "fa";
 try { if (localStorage.getItem("tamas-lang") === "en") lang = "en"; } catch (e) {}
 function t(key, vars) {
   var text = (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.fa[key] || key;
-  if (vars) for (var k in vars) text = text.split("{" + k + "}").join(vars[k]);
+  if (vars) {
+    var v = Object.assign({}, vars);
+    if (v.whatKind) v.what = t(v.whatKind === "video" ? "camWord" : "micWord");
+    for (var k in v) text = text.split("{" + k + "}").join(v[k]);
+  }
   return text;
 }
 function renderRoomChip(copied) {
@@ -3115,6 +3143,38 @@ function renderRoomChip(copied) {
   chip.textContent = "";
   chip.appendChild(document.createTextNode(copied ? t("copied") : t("roomCode") + " "));
   if (!copied) { var b = document.createElement("b"); b.textContent = room; chip.appendChild(b); }
+}
+var passwordHintKey = "passwordHint", e2eeWarnReasonKey = null, codeErrorKey = null;
+// چت و برچسب‌های ساخته‌شده وسط تماس با تعویض زبان دوباره رندر می‌شوند؛
+// متن خود پیام دست نمی‌خورد، فقط «تو»/نشان باز/جای‌نگهدار قفل تازه می‌شود.
+function rerenderChatLang() {
+  document.querySelectorAll("#chatList .msg").forEach(function (div) {
+    var who = div.querySelector(".who"), txt = div.querySelector(".txt");
+    if (who) {
+      who.textContent = div.dataset.me === "1" ? t("you") : (div.dataset.name || "");
+      if (div.dataset.plainBadge === "1") who.textContent += " · " + t("plainChatBadge");
+    }
+    if (txt && div.dataset.locked === "1") txt.textContent = t("e2eeChatLocked");
+  });
+  var empty = $("chatEmpty");
+  if (empty) empty.textContent = t("chatEmpty");
+  document.querySelectorAll(".tile .nameText").forEach(function (el) {
+    var tile = el.closest(".tile");
+    if (tile && tile.dataset.screenName)
+      el.textContent = tile.dataset.screenName + " · " + t("sharingBadge");
+    else if (tile && tile.classList.contains("local") &&
+             typeof myName !== "undefined" && myName)
+      el.textContent = myName + " (" + t("you") + ")";
+  });
+  document.querySelectorAll(".flipFab").forEach(function (b) {
+    b.setAttribute("aria-label", t("flipCam")); b.title = t("flipCam");
+  });
+  if ($("passwordHint")) $("passwordHint").textContent = t(passwordHintKey);
+  if ($("pendingText")) $("pendingText").textContent = t("pendingText");
+  if (e2eeWarnReasonKey && $("e2eeWarnText"))
+    $("e2eeWarnText").textContent = t(e2eeWarnReasonKey);
+  if (codeErrorKey && $("codeError") && !$("codeError").hidden)
+    $("codeError").textContent = t(codeErrorKey);
 }
 function applyLang() {
   document.documentElement.lang = lang;
@@ -3139,6 +3199,10 @@ function applyLang() {
   if (typeof peers !== "undefined" && peers && typeof renderPeople === "function") renderPeople();
   if (typeof syncSettingsSheet === "function") syncSettingsSheet();
   if (typeof updateVerifyCode === "function") updateVerifyCode();
+  rerenderChatLang();
+  if (typeof lastStatusKey !== "undefined" && lastStatusKey &&
+      typeof setStatusKey === "function")
+    setStatusKey(lastStatusKey, lastStatusVars, lastStatusQuiet);
 }
 var params = new URLSearchParams(location.search);
 var room = params.get("room");
@@ -3192,7 +3256,8 @@ function joinByCode() {
   var found = extractRoomCode(input.value);
   var code = found && found.code;
   if (!code || code === room) {
-    err.textContent = t(code ? "codeSame" : "codeInvalid");
+    codeErrorKey = code ? "codeSame" : "codeInvalid";
+    err.textContent = t(codeErrorKey);
     err.hidden = false;
     input.classList.add("invalid");
     input.setAttribute("aria-invalid", "true");
@@ -3278,7 +3343,7 @@ var roomSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: true, publi
 var settingsMode = "lobby";
 var audioOnly = false, camWasOn = true, facing = "user", handUp = false;
 var lobbyMicOn = true, lobbyCamOn = true, micPublish = true, camPublish = true;
-var audioPublished = false, videoPublished = false, joinedRoom = false, lobbyReady = null, lobbyCamBusy = false;
+var audioPublished = false, videoPublished = false, screenPublished = false, joinedRoom = false, lobbyReady = null, lobbyCamBusy = false;
 var leaving = false, kickedOut = false, reconnectDelay = 1000, pingTimer = null;
 var unread = 0;
 var toastTimer = null;
@@ -3372,7 +3437,13 @@ addEventListener("resize", function () {
   var small = document.querySelector(".tile.pip, .tile.pip-remote");
   if (small) clampPip(small);
 });
-function setStatus(text, quiet) {
+var lastStatusKey = null, lastStatusVars = null, lastStatusQuiet = false;
+function setStatusKey(key, vars, quiet) {
+  lastStatusKey = key; lastStatusVars = vars || null; lastStatusQuiet = !!quiet;
+  setStatus(t(key, vars), quiet, true);
+}
+function setStatus(text, quiet, keyed) {
+  if (!keyed) { lastStatusKey = null; lastStatusVars = null; }
   $("status").textContent = text;
   if (!text) {
     clearTimeout(toastTimer);
@@ -3511,7 +3582,7 @@ function ensurePeer(peer) {
 }
 function updateCount() {
   var n = peers.size + 1;
-  setStatus(n > 1 ? t("inCall", { n: n }) : t("waitingShort"), true);
+  setStatusKey(n > 1 ? "inCall" : "waitingShort", { n: n }, true);
   layout();
   renderPeople();
 }
@@ -3599,6 +3670,7 @@ async function startSfu(existingPeers) {
     if (owner.slot === "screen") {
       if (!entry.screenTile) {
         var ui = makeTile(entry.name + " · " + t("sharingBadge"), false);
+        ui.tile.dataset.screenName = entry.name;
         entry.screenTile = ui; entry.screenTile.tile.classList.add("spot");
         ui.video.srcObject = entry.screenStream;
         ui.empty.style.display = "none";
@@ -3622,7 +3694,7 @@ async function startSfu(existingPeers) {
     var s = pc.connectionState;
     if (s === "connected") updateCount();
     if (s === "failed") {
-      setStatus(t("connFailed"));
+      setStatusKey("connFailed");
       if (!leaving && ws && ws.readyState === 1) {
         var current = Array.from(peers.values()).map(function (e) {
           return { id: e.id, name: e.name, sessionId: e.sessionId, tracks: e.tracks };
@@ -3631,10 +3703,10 @@ async function startSfu(existingPeers) {
         videoPublished = false;
         try { pc.close(); } catch (e) {}
         enqueue(function () { return startSfu(current); })
-          .catch(function () { setStatus(t("sfuFailed")); });
+          .catch(function () { setStatusKey("sfuFailed"); });
       }
     }
-    if (s === "disconnected") setStatus(t("reconnecting"));
+    if (s === "disconnected") setStatusKey("reconnecting");
   };
   var session = await api("/api/session");
   sessionId = session.sessionId;
@@ -3644,14 +3716,17 @@ async function startSfu(existingPeers) {
     localStream.getTracks().forEach(function (track) {
       if (track.readyState !== "live") return;
       if (track.kind === "audio" && !micPublish) return;
-      if (track.kind === "video" && !camPublish) return; // تصویر لابی برای بقیه فرستاده نمی‌شود
+      if (track.kind === "video" && (!camPublish || audioOnly)) return; // لابی/فقط‌صدا: تصویر منتشر نمی‌شود
       toPublish.push({ track: track, slot: track.kind });
       if (track.kind === "audio") audioPublished = true;
       if (track.kind === "video") videoPublished = true;
     });
   }
-  if (screenStream && screenStream.getVideoTracks().length) {
+  screenPublished = false;
+  if (!audioOnly && screenStream && screenStream.getVideoTracks().length &&
+      screenStream.getVideoTracks()[0].readyState === "live") {
     toPublish.push({ track: screenStream.getVideoTracks()[0], slot: "screen" });
+    screenPublished = true;
   }
   if (toPublish.length) await publishTracks(toPublish);
   for (var i = 0; i < existingPeers.length; i++) {
@@ -3758,7 +3833,7 @@ async function subscribeTo(peer) {
         enqueue(function () { return subscribeTo({ id: entry.id }); });
       }, 3000);
     } else {
-      setStatus(t("peerFailed", { name: entry.name }));
+      setStatusKey("peerFailed", { name: entry.name });
     }
   }
 }
@@ -3779,12 +3854,12 @@ async function getMedia() {
   for (var r of results) if (r.status === "fulfilled") stream.addTrack(r.value);
   return stream.getTracks().length ? stream : null;
 }
-function mediaErrorText(kind, e) {
-  var what = kind === "video" ? t("camWord") : t("micWord");
-  if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) return t("denied", { what: what });
-  if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) return t("notFound", { what: what });
-  if (e && e.name === "NotReadableError") return t("busy", { what: what });
-  return t("openFailed", { what: what });
+function mediaErrorKey(kind, e) {
+  var vars = { what: t(kind === "video" ? "camWord" : "micWord"), whatKind: kind };
+  if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) return ["denied", vars];
+  if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) return ["notFound", vars];
+  if (e && e.name === "NotReadableError") return ["busy", vars];
+  return ["openFailed", vars];
 }
 function track(kind) {
   return localStream ? localStream.getTracks().find(function (x) { return x.kind === kind; }) : null;
@@ -3964,10 +4039,12 @@ function connectWs(isReconnect) {
       msg.peers.forEach(ensurePeer);
       if (Array.isArray(msg.history)) {
         lockedChats = [];
+        seenChatIds = new Set();
         $("chatList").textContent = "";
         if (!msg.history.length) {
           var emptyDiv = document.createElement("div");
-          emptyDiv.id = "chatEmpty"; emptyDiv.textContent = t("chatEmpty");
+          emptyDiv.id = "chatEmpty"; emptyDiv.dataset.i18n = "chatEmpty";
+          emptyDiv.textContent = t("chatEmpty");
           $("chatList").appendChild(emptyDiv);
         }
         msg.history.forEach(function (h) { addChat(h, true); });
@@ -4016,13 +4093,13 @@ function connectWs(isReconnect) {
     }
     else if (msg.type === "peer-joined") {
       ensurePeer(msg.peer); updateCount(); syncE2eeBadge();
-      setStatus(t("peerJoined", { name: msg.peer.name }));
+      setStatusKey("peerJoined", { name: msg.peer.name });
       scheduleRotate(true); // دوره‌ی تازه: تازه‌وارد گذشته را نمی‌خواند
     }
     else if (msg.type === "password-wrong" || msg.type === "password-rate") {
       cancelPlainWarn();
-      $("passwordHint").textContent =
-        t(msg.type === "password-rate" ? "passwordRate" : "passwordWrong");
+      passwordHintKey = msg.type === "password-rate" ? "passwordRate" : "passwordWrong";
+      $("passwordHint").textContent = t(passwordHintKey);
       $("passwordSheet").hidden = false;
       setTimeout(function () { $("passwordInput").focus(); }, 250);
     }
@@ -4043,34 +4120,33 @@ function connectWs(isReconnect) {
       cancelPlainWarn();
       $("pendingSheet").hidden = true;
       leaving = true;
-      setStatus(t("rejectedMsg"));
+      setStatusKey("rejectedMsg");
       setTimeout(function () { location.href = location.pathname; }, 2600);
     }
     else if (msg.type === "approval-timeout") {
       cancelPlainWarn();
       $("pendingSheet").hidden = true;
       leaving = true;
-      setStatus(t("approvalTimeout"));
+      setStatusKey("approvalTimeout");
       setTimeout(function () { location.href = location.pathname; }, 2600);
     }
     else if (msg.type === "host-left") {
       cancelPlainWarn();
       $("pendingSheet").hidden = true;
       leaving = true;
-      setStatus(t(msg.reason === "password-changed"
-        ? "passwordChangedPending" : "hostLeftMsg"));
+      setStatusKey(msg.reason === "password-changed" ? "passwordChangedPending" : "hostLeftMsg");
       setTimeout(function () { location.href = location.pathname; }, 2600);
     }
     else if (msg.type === "banned") {
       cancelPlainWarn();
       kickedOut = true; leaving = true;
       try { sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
-      setStatus(t("bannedMsg"));
+      setStatusKey("bannedMsg");
       setTimeout(function () { location.reload(); }, 2600);
     }
-    else if (msg.type === "password-too-short") { setStatus(t("passwordTooShort")); }
-    else if (msg.type === "approve-blocked") { setStatus(t("approveBlocked")); }
-    else if (msg.type === "plain-rejected") { setStatus(t("plainRejected")); }
+    else if (msg.type === "password-too-short") { setStatusKey("passwordTooShort"); }
+    else if (msg.type === "approve-blocked") { setStatusKey("approveBlocked"); }
+    else if (msg.type === "plain-rejected") { setStatusKey("plainRejected"); }
     else if (msg.type === "join-queue") { renderApproveQueue(msg.queue || []); }
     else if (msg.type === "e2ee-epoch") { handleEpochMsg(msg); }
     else if (msg.type === "e2ee-plain") {
@@ -4089,7 +4165,7 @@ function connectWs(isReconnect) {
       if (entry) {
         if (entry.screenTile) entry.screenTile.tile.remove();
         entry.tile.remove(); peers.delete(msg.id);
-        setStatus(t("peerLeft", { name: entry.name }));
+        setStatusKey("peerLeft", { name: entry.name });
       }
       updateCount(); syncE2eeBadge();
       scheduleRotate(true); // دوره‌ی تازه: رفته آینده را نمی‌خواند
@@ -4139,13 +4215,13 @@ function connectWs(isReconnect) {
         updateVerifyCode();
       }
     }
-    else if (msg.type === "chat-rate") { setStatus(t("chatRate")); }
-    else if (msg.type === "chat-e2ee-required") { setStatus(t("e2eeChatWaitKey")); }
+    else if (msg.type === "chat-rate") { setStatusKey("chatRate"); }
+    else if (msg.type === "chat-e2ee-required") { setStatusKey("e2eeChatWaitKey"); }
     else if (msg.type === "reaction") { showReaction(msg.from, msg.emoji); }
     else if (msg.type === "hand") {
       var e3 = msg.from === myId ? null : peers.get(msg.from);
       if (e3) { e3.handUp = !!msg.up; setBadges(e3); }
-      if (msg.from !== myId) setStatus(t(msg.up ? "handUpMsg" : "handDownMsg", { name: msg.name }));
+      if (msg.from !== myId) setStatusKey(msg.up ? "handUpMsg" : "handDownMsg", { name: msg.name });
     }
     else if (msg.type === "room-settings") {
       var wasLocked = roomLocked;
@@ -4156,13 +4232,13 @@ function connectWs(isReconnect) {
       syncE2eeBadge();
       if (wasPublic !== roomSettings.publicRoom) scheduleRotate();
       if (roomLocked !== wasLocked) {
-        setStatus(t(roomLocked ? "lockedNow" : "unlockedNow"));
+        setStatusKey(roomLocked ? "lockedNow" : "unlockedNow");
       }
     }
     else if (msg.type === "room-locked") {
       roomLocked = !!msg.locked; roomSettings.locked = roomLocked; syncMore();
     }
-    else if (msg.type === "chat-off") { setStatus(t("chatOffMsg")); }
+    else if (msg.type === "chat-off") { setStatusKey("chatOffMsg"); }
     else if (msg.type === "usage") {
       if (isHost && msg.usage) { usageInfo = msg.usage; renderUsage(); }
     }
@@ -4170,15 +4246,14 @@ function connectWs(isReconnect) {
       hostId = msg.hostId; isHost = hostId === myId; syncMore(); renderPeople();
       if (!isHost) { usageInfo = null; }
       renderUsage();
-      if (isHost) setStatus(t("youAreHost"));
-      else if (msg.name) setStatus(t("hostNow", { name: msg.name }));
+      if (isHost) setStatusKey("youAreHost");
+      else if (msg.name) setStatusKey("hostNow", { name: msg.name });
       scheduleRotate();
     }
     else if (msg.type === "full" || msg.type === "locked" || msg.type === "usage-cap") {
       cancelPlainWarn();
       leaving = true;
-      setStatus(msg.type === "full" ? t("roomFull", { max: msg.max })
-        : msg.type === "locked" ? t("roomLockedJoin") : t("usageCap"));
+      setStatusKey(msg.type === "full" ? "roomFull" : msg.type === "locked" ? "roomLockedJoin" : "usageCap", { max: msg.max });
       setTimeout(function () {
         location.href = location.pathname + "?room=" + encodeURIComponent(room);
       }, 2600);
@@ -4186,7 +4261,7 @@ function connectWs(isReconnect) {
     else if (msg.type === "kicked") {
       kickedOut = true; leaving = true;
       try { sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
-      setStatus(t("kicked"));
+      setStatusKey("kicked");
       setTimeout(function () { location.reload(); }, 2600);
     }
   };
@@ -4196,7 +4271,7 @@ function connectWs(isReconnect) {
     if (!$("passwordSheet").hidden) return; // منتظر رمز کاربر می‌مانیم
     clearInterval(pingTimer);
     if (leaving || kickedOut || !document.body.classList.contains("incall")) return;
-    setStatus(t("reconnecting"));
+    setStatusKey("reconnecting");
     peers.forEach(function (entry) {
       if (entry.screenTile) entry.screenTile.tile.remove();
       entry.tile.remove();
@@ -4240,7 +4315,7 @@ $("lobbyCam").onclick = async function () {
       $("preview").srcObject = localStream;
     } else {
       // روشن: اجازه/ترک تازه گرفته می‌شود و پیش‌نمایش برمی‌گردد؛ ورود با همین وضعیت منتشر می‌کند.
-      setStatus(t("openingCam"));
+      setStatusKey("openingCam");
       var fresh = await getKind("video");
       if (!localStream) localStream = new MediaStream();
       var old = track("video"); if (old) { old.stop(); localStream.removeTrack(old); }
@@ -4253,7 +4328,7 @@ $("lobbyCam").onclick = async function () {
     }
   } catch (e) {
     lobbyCamOn = false; camPublish = false;
-    setStatus(mediaErrorText("video", e));
+    setStatusKey(mediaErrorKey("video", e)[0], mediaErrorKey("video", e)[1]);
   } finally {
     lobbyCamBusy = false;
     syncLobby();
@@ -4277,7 +4352,7 @@ $("joinBtn").onclick = async function () {
   if ($("joinBtn").disabled) return; // دوبار کلیک = دوبار ورود نمی‌شود
   $("joinBtn").disabled = true;
   if (lobbyPassword && lobbyPassword.length < 4) {
-    setStatus(t("passwordTooShort"));
+    setStatusKey("passwordTooShort");
     $("joinBtn").disabled = false;
     return;
   }
@@ -4303,10 +4378,10 @@ $("joinBtn").onclick = async function () {
   }
   myName = cleanName($("name").value) || t("guest");
   try { localStorage.setItem("tamas-name", myName); } catch (e) {}
-  setStatus(t("gettingMedia"));
+  setStatusKey("gettingMedia");
   if (lobbyReady) await lobbyReady;
   if (!localStream) localStream = await getMedia();
-  if (!localStream) setStatus(t("listenOnly"));
+  if (!localStream) setStatusKey("listenOnly");
   // وضعیت نهایی لابی، تنها مبنای انتشار بعد از ورود است.
   var lobbyAudio = track("audio"), lobbyVideo = track("video");
   micPublish = !!(lobbyMicOn && lobbyAudio && lobbyAudio.readyState === "live");
@@ -4348,12 +4423,12 @@ async function toggleKind(kind) {
         if (videoPublished && senders.video) {
           senders.video.replaceTrack(tr).catch(function () {
             enqueue(function () { return publishTracks([{ track: tr, slot: "video" }]); })
-              .catch(function () { setStatus(t("publishFailed")); });
+              .catch(function () { setStatusKey("publishFailed"); });
           });
         } else {
           videoPublished = true;
           enqueue(function () { return publishTracks([{ track: tr, slot: "video" }]); })
-            .catch(function () { videoPublished = false; setStatus(t("publishFailed")); });
+            .catch(function () { videoPublished = false; setStatusKey("publishFailed"); });
         }
       }
     }
@@ -4365,7 +4440,7 @@ async function toggleKind(kind) {
     if (pc && sessionId) {
       audioPublished = true;
       enqueue(function () { return publishTracks([{ track: tr, slot: "audio" }]); })
-        .catch(function () { audioPublished = false; setStatus(t("publishFailed")); });
+        .catch(function () { audioPublished = false; setStatusKey("publishFailed"); });
     }
     return;
   }
@@ -4375,10 +4450,10 @@ async function toggleKind(kind) {
     if (kind === "video") camWasOn = tr.enabled;
     syncButtons(); sendState(); return;
   }
-  setStatus(kind === "video" ? t("openingCam") : t("openingMic"));
+  setStatusKey(kind === "video" ? "openingCam" : "openingMic");
   var fresh;
   try { fresh = await getKind(kind); }
-  catch (e) { setStatus(mediaErrorText(kind, e)); syncButtons(); return; }
+  catch (e) { var mk = mediaErrorKey(kind, e); setStatusKey(mk[0], mk[1]); syncButtons(); return; }
   if (!localStream) localStream = new MediaStream();
   if (tr) localStream.removeTrack(tr);
   localStream.addTrack(fresh);
@@ -4390,24 +4465,30 @@ async function toggleKind(kind) {
   if (kind === "video") { camPublish = true; videoPublished = true; }
   if (pc && sessionId) {
     enqueue(function () { return publishTracks([{ track: fresh, slot: kind }]); })
-      .catch(function () { setStatus(t("publishFailed")); });
+      .catch(function () { setStatusKey("publishFailed"); });
   }
 }
 $("micBtn").onclick = function () { toggleKind("audio"); };
 $("camBtn").onclick = function () { toggleKind("video"); };
+var screenBusy = false;
 async function toggleScreen() {
+  if (screenBusy) return; // دوبار کلیک = دو انتخاب‌گر/دو انتشار نمی‌شود
   if (screenStream) { stopScreen(); return; }
+  screenBusy = true;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-    setStatus(t("screenUnsupported")); return;
+    setStatusKey("screenUnsupported"); return;
   }
   var stream;
   try { stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
   catch (e) {
-    setStatus(e && e.name === "NotSupportedError" ? t("screenUnsupported") : t("screenDenied"));
+    screenBusy = false;
+    setStatusKey(e && e.name === "NotSupportedError" ? "screenUnsupported" : "screenDenied");
     return;
   }
+  screenBusy = false;
   screenStream = stream;
   var ui = makeTile(myName + " · " + t("sharingBadge"), false);
+  ui.tile.dataset.screenName = myName;
   screenTile = ui; ui.tile.classList.add("spot");
   ui.empty.style.display = "none";
   ui.video.srcObject = stream; ui.video.muted = true;
@@ -4415,19 +4496,24 @@ async function toggleScreen() {
   var vt = stream.getVideoTracks()[0];
   if (vt) vt.onended = function () { stopScreen(); };
   layout(); syncButtons(); sendState();
-  setStatus(t("screenStarted"));
-  if (pc && sessionId && vt) {
-    enqueue(function () { return publishTracks([{ track: vt, slot: "screen" }]); })
-      .catch(function () { setStatus(t("publishFailed")); });
+  setStatusKey("screenStarted");
+  if (pc && sessionId && vt && !audioOnly) {
+    screenPublished = true;
+    enqueue(function () {
+      if (screenStream !== stream || vt.readyState !== "live") return;
+      return publishTracks([{ track: vt, slot: "screen" }]);
+    }).catch(function () { screenPublished = false; setStatusKey("publishFailed"); });
   }
 }
 function stopScreen() {
   if (!screenStream) return;
+  screenPublished = false;
+  if (senders.screen) senders.screen.replaceTrack(null).catch(function () {});
   screenStream.getTracks().forEach(function (x) { x.onended = null; x.stop(); });
   screenStream = null;
   if (screenTile) { screenTile.tile.remove(); screenTile = null; }
   layout(); syncButtons(); sendState();
-  setStatus(t("screenEnded"));
+  setStatusKey("screenEnded");
 }
 $("screenBtn").onclick = function () { $("moreSheet").hidden = true; toggleScreen(); };
 var flipBusy = false;
@@ -4442,7 +4528,7 @@ async function flipCamera() {
   if (flipBusy) return;
   var gen = ++flipGen;
   var current = track("video");
-  if (!current || current.readyState !== "live") { setStatus(t("flipFailed")); return; }
+  if (!current || current.readyState !== "live") { setStatusKey("flipFailed"); return; }
   flipBusy = true;
   var btns = document.querySelectorAll(".flipFab");
   btns.forEach(function (b) { b.disabled = true; });
@@ -4489,18 +4575,19 @@ async function flipCamera() {
     catch (e) { try { fresh = await acquireCam({ facingMode: { ideal: facing } }); } catch (e2) {} }
     if (fresh) {
       next = facing;
-      setStatus(t("flipFailed"));
+      setStatusKey("flipFailed");
     }
   }
   if (!fresh) {
     if (localStream) localStream.removeTrack(current);
-    setStatus(t("flipFailed"));
+    setStatusKey("flipFailed");
     flipBusy = false;
     btns.forEach(function (b) { b.disabled = false; });
     syncButtons(); syncLobby();
     return;
   }
-  if (gen !== flipGen || track("video") !== current) {
+  if ((gen !== flipGen || track("video") !== current) &&
+      current.readyState === "live") {
     // وسط چرخش وضعیت دوربین عوض شده؛ نتیجه‌ی کهنه اعمال نمی‌شود.
     try { fresh.stop(); } catch (e) {}
     flipBusy = false;
@@ -4508,6 +4595,10 @@ async function flipCamera() {
     syncButtons(); syncLobby();
     return;
   }
+  // دوربین قبلی برای آزادشدن متوقف شده بود: تازه را نگه می‌داریم تا
+  // دوربین مرده در جریان نماند؛ وضعیت روشن/خاموش فعلی اعمال می‌شود.
+  if (current.readyState !== "live")
+    wasEnabled = !!(camPublish && !audioOnly && lobbyCamOn);
   var actual = camSettings(fresh).facingMode;
   if (actual === "user" || actual === "environment") next = actual;
   fresh.enabled = wasEnabled;
@@ -4522,7 +4613,7 @@ async function flipCamera() {
     try { await senders.video.replaceTrack(fresh); }
     catch (e) {
       enqueue(function () { return publishTracks([{ track: fresh, slot: "video" }]); })
-        .catch(function () { setStatus(t("publishFailed")); });
+        .catch(function () { setStatusKey("publishFailed"); });
     }
   }
   flipBusy = false;
@@ -4531,21 +4622,38 @@ async function flipCamera() {
 }
 $("lobbyFlipBtn").onclick = function () { flipCamera(); };
 function setAudioOnly(on) {
+  var wasAudioOnly = audioOnly;
   audioOnly = on;
   var v = track("video");
   // فقط صدا: تصویر نه ارسال می‌شود نه پیش‌نمایشش می‌ماند؛ برگشت، وضعیت قبلی را برمی‌گرداند.
   if (on) {
-    camWasOn = camPublish;
+    if (!wasAudioOnly) camWasOn = camPublish;
     if (v) v.enabled = false;
     if (senders.video) senders.video.replaceTrack(null).catch(function () {});
-  } else if (camWasOn && v && v.readyState === "live") {
+    if (senders.screen) senders.screen.replaceTrack(null).catch(function () {});
+  } else {
+    if (screenStream && screenStream.getVideoTracks().length &&
+        screenStream.getVideoTracks()[0].readyState === "live") {
+      var sv = screenStream.getVideoTracks()[0];
+      if (screenPublished && senders.screen) {
+        senders.screen.replaceTrack(sv).catch(function () {});
+      } else if (pc && sessionId) {
+        screenPublished = true;
+        enqueue(function () {
+          if (!screenStream || audioOnly) return;
+          return publishTracks([{ track: sv, slot: "screen" }]);
+        }).catch(function () { screenPublished = false; setStatusKey("publishFailed"); });
+      }
+    }
+  }
+  if (!on && camWasOn && v && v.readyState === "live") {
     camPublish = true; v.enabled = true;
     if (videoPublished && senders.video) {
       senders.video.replaceTrack(v).catch(function () {});
     } else if (pc && sessionId) {
       videoPublished = true;
       enqueue(function () { return publishTracks([{ track: v, slot: "video" }]); })
-        .catch(function () { videoPublished = false; setStatus(t("publishFailed")); });
+        .catch(function () { videoPublished = false; setStatusKey("publishFailed"); });
     }
   }
   peers.forEach(function (entry) {
@@ -4556,18 +4664,30 @@ function setAudioOnly(on) {
     entry.empty.style.display = on ? "flex" : (entry.state && entry.state.camOn === false ? "flex" : "none");
   });
   syncButtons(); sendState(); layout();
-  setStatus(t(on ? "audioOnlyOn" : "audioOnlyOff"));
+  setStatusKey(on ? "audioOnlyOn" : "audioOnlyOff");
 }
 $("audioOnlyBtn").onclick = function () { $("moreSheet").hidden = true; setAudioOnly(!audioOnly); };
+var seenChatIds = new Set();
 async function addChat(msg, isHistory) {
+  // تکراری (بازپخش/هم‌پوشانی تاریخچه و زنده) دوباره نشان داده نمی‌شود.
+  if (msg.id) {
+    if (seenChatIds.has(msg.id)) return;
+    seenChatIds.add(msg.id);
+    if (seenChatIds.size > 400)
+      seenChatIds.delete(seenChatIds.values().next().value);
+  }
   var list = $("chatList");
   var empty = $("chatEmpty");
   if (empty) empty.remove();
   var div = document.createElement("div");
   div.className = "msg" + (msg.from === myId ? " me" : "");
+  div.dataset.me = msg.from === myId ? "1" : "0";
+  div.dataset.name = msg.name || "";
+  div.dataset.plainBadge = roomIsE2ee() && (msg.plain || !msg.enc) ? "1" : "0";
+  div.dataset.locked = msg.enc ? "1" : "0";
   var who = document.createElement("div"); who.className = "who";
   who.textContent = msg.from === myId ? t("you") : msg.name;
-  if (roomIsE2ee() && (msg.plain || !msg.enc)) {
+  if (div.dataset.plainBadge === "1") {
     who.textContent += " · " + t("plainChatBadge");
   }
   var txt = document.createElement("div"); txt.className = "txt";
@@ -4579,7 +4699,7 @@ async function addChat(msg, isHistory) {
   if (msg.enc) {
     var decrypted = await KhrasE2EE.decryptChat(msg.enc,
       { room: room, sender: msg.from }, { allowReplay: !!isHistory });
-    if (decrypted !== null) txt.textContent = decrypted;
+    if (decrypted !== null) { txt.textContent = decrypted; div.dataset.locked = "0"; }
     else lockedChats.push({ msg: msg, el: div });
     list.scrollTop = list.scrollHeight;
   }
@@ -4595,12 +4715,12 @@ async function sendChat() {
   var text = input.value.trim().slice(0, 500);
   if (!text || !ws || ws.readyState !== 1) return;
   if (roomIsE2ee() && !plainMode) {
-    if (epochStale) { setStatus(t("e2eeChatWaitKey")); return; }
+    if (epochStale) { setStatusKey("e2eeChatWaitKey"); return; }
     var enc = await KhrasE2EE.encryptChat(text, { room: room, sender: myId });
-    if (!enc) { setStatus(t("e2eeChatWaitKey")); return; }
-    if (enc.ct.length > 4096) { setStatus(t("chatTooLong")); return; }
+    if (!enc) { setStatusKey("e2eeChatWaitKey"); return; }
+    if (enc.ct.length > 4096) { setStatusKey("chatTooLong"); return; }
     try { ws.send(JSON.stringify({ type: "chat", enc: enc })); }
-    catch (e) { setStatus(t("e2eeChatWaitKey")); return; }
+    catch (e) { setStatusKey("e2eeChatWaitKey"); return; }
   } else {
     try { ws.send(JSON.stringify({ type: "chat", text: text })); }
     catch (e) { return; }
@@ -4657,7 +4777,9 @@ $("moreBtn").onclick = function () { syncMore(); renderPeople(); $("moreSheet").
 $("moreBackdrop").onclick = function () { $("moreSheet").hidden = true; };
 $("closeMoreBtn").onclick = function () { $("moreSheet").hidden = true; };
 $("lockBtn").onclick = function () {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "lock", locked: !roomLocked }));
+  if (!ws || ws.readyState !== 1) return;
+  roomLocked = !roomLocked; roomSettings.locked = roomLocked; syncMore();
+  ws.send(JSON.stringify({ type: "lock", locked: roomLocked }));
 };
 $("usageToggleBtn").onclick = function () {
   if (!isHost) return;
@@ -4693,7 +4815,7 @@ $("lobbyE2eeBtn").onclick = function () {
 };
 $("e2eeBadge").onclick = function () {
   if (!document.body.classList.contains("incall")) return;
-  if (!isHost) { setStatus(t("e2eeHostOnly")); return; }
+  if (!isHost) { setStatusKey("e2eeHostOnly"); return; }
   settingsMode = "room";
   changeSettings({ e2ee: !roomSettings.e2ee });
   syncE2eeBadge();
@@ -4729,6 +4851,8 @@ function renderApproveQueue(queue) {
     clearTimeout(toastTimer);
   }
   if (queue.length > had) {
+    lastStatusKey = "joinRequestToast"; lastStatusVars = null;
+    lastStatusQuiet = true;
     $("status").textContent = t("joinRequestToast");
     try { if (navigator.vibrate) navigator.vibrate(200); } catch (e) {}
     try {
@@ -4752,13 +4876,13 @@ $("approveNo").onclick = function () {
 };
 $("roomPasswordInput").addEventListener("change", function () {
   var value = $("roomPasswordInput").value;
-  if (value && value.length < 4) { setStatus(t("passwordTooShort")); return; }
+  if (value && value.length < 4) { setStatusKey("passwordTooShort"); return; }
   if (settingsMode === "lobby") {
     lobbyPassword = value;
     presetSettings.hasPassword = !!value;
   } else if (isHost && ws && ws.readyState === 1) {
     ws.send(JSON.stringify({ type: "set-password", password: value }));
-    setStatus(t("passwordSaved"));
+    setStatusKey("passwordSaved");
   }
 });
 $("passwordGo").onclick = function () {
@@ -4905,28 +5029,42 @@ function scheduleRotate(immediate) {
   rotateTimer = setTimeout(function () { rotateEpoch().catch(function () {}); },
     immediate ? 0 : 350);
 }
+var rotateInFlight = false, rotateAgain = false;
 async function rotateEpoch() {
+  if (rotateInFlight) { rotateAgain = true; return; }
   if (!canEncrypt() || !e2eeIdentity || !ws || ws.readyState !== 1) return;
   if (distributorId() !== myId) return;
-  var epochId = crypto.getRandomValues(new Uint32Array(1))[0];
-  var epochKey = crypto.getRandomValues(new Uint8Array(32));
-  setEpochEverywhere(epochId, epochKey);
-  var seq = ++epochSeqOut;
-  var targets = [];
-  peers.forEach(function (entry) { targets.push(entry); });
-  for (var i = 0; i < targets.length; i++) {
-    var entry = targets[i];
-    if (entry.e2eePlain || !entry.e2eeCapable || !entry.e2eePub) continue;
-    try {
-      if (!(await verifyPeerPub(entry))) continue; // کلید عمومی جعلی کلید دوره نمی‌گیرد
-      var wrapped = await wrapKeyFor(entry, epochId, epochKey);
-      if (ws && ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: "e2ee-epoch", to: entry.id,
-          epoch: epochId, seq: seq, iv: wrapped.iv, ct: wrapped.ct }));
+  rotateInFlight = true;
+  try {
+    var epochId = crypto.getRandomValues(new Uint32Array(1))[0];
+    var epochKey = crypto.getRandomValues(new Uint8Array(32));
+    var targets = [];
+    peers.forEach(function (entry) { targets.push(entry); });
+    // اول بسته‌بندی برای همه، بعد اعمال و ارسال یکجا: اگر وسط کار میزبانی/
+    // عضویت عوض شد، دوره‌ی نیمه‌کاره روی خودم هم اعمال نمی‌شود.
+    var wrappedAll = [];
+    for (var i = 0; i < targets.length; i++) {
+      var entry = targets[i];
+      if (entry.e2eePlain || !entry.e2eeCapable || !entry.e2eePub) continue;
+      try {
+        if (!(await verifyPeerPub(entry))) continue; // کلید عمومی جعلی کلید دوره نمی‌گیرد
+        wrappedAll.push({ id: entry.id, wrapped: await wrapKeyFor(entry, epochId, epochKey) });
+      } catch (e) { /* خرابی یک گیرنده، بقیه را از کلید دوره محروم نمی‌کند */ }
+    }
+    if (!canEncrypt() || distributorId() !== myId || !ws || ws.readyState !== 1) return;
+    setEpochEverywhere(epochId, epochKey);
+    var seq = ++epochSeqOut;
+    wrappedAll.forEach(function (w) {
+      if (peers.has(w.id) && ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: "e2ee-epoch", to: w.id,
+          epoch: epochId, seq: seq, iv: w.wrapped.iv, ct: w.wrapped.ct }));
       }
-    } catch (e) { /* خرابی یک گیرنده، بقیه را از کلید دوره محروم نمی‌کند */ }
+    });
+    updateVerifyCode();
+  } finally {
+    rotateInFlight = false;
+    if (rotateAgain) { rotateAgain = false; scheduleRotate(true); }
   }
-  updateVerifyCode();
 }
 async function handleEpochMsg(msg) {
   if (!canEncrypt() || !e2eeIdentity) return;
@@ -4936,11 +5074,15 @@ async function handleEpochMsg(msg) {
   // شماره‌ی دوره الزامی است؛ نبودن یا کهنه بودنش یعنی رد.
   if (!Number.isInteger(msg.seq) || msg.seq < 1) return;
   if (msg.seq <= (epochSeqIn[msg.from] || 0)) return;
+  // شماره همان لحظه رزرو می‌شود تا دو پیام هم‌زمان با ترتیب برعکسِ بازشدن،
+  // دوره‌ی کهنه را روی دوره‌ی تازه ننشانند.
+  epochSeqIn[msg.from] = msg.seq;
   if (!(await verifyPeerPub(sender))) return;
   try {
     var epochKey = await unwrapEpoch(msg, sender);
-    if (epochKey.length === 32) {
-      epochSeqIn[msg.from] = msg.seq;
+    // وسط بازکردن، توزیع‌کننده عوض شده باشد دوره‌ی او دیگر پذیرفته نیست.
+    if (epochKey.length === 32 && distributorId() === msg.from &&
+        epochSeqIn[msg.from] === msg.seq) {
       setEpochEverywhere(msg.epoch, epochKey);
       updateVerifyCode();
     }
@@ -4969,7 +5111,7 @@ function anyPlainMember() {
 function onE2eeToggled(next) {
   // تغییر وسط تماس: اتصال رسانه از نو ساخته می‌شود تا transform رمزنگاری
   // واقعاً وصل/قطع شود؛ فقط نشان عوض نمی‌شود.
-  setStatus(t(next ? "e2eeOnNow" : "e2eeOffNow"));
+  setStatusKey(next ? "e2eeOnNow" : "e2eeOffNow");
   if (next && !e2eeSupported) plainMode = true;
   if (next && e2eeSupported && e2eeIdentity) plainMode = false;
   epochReady = false;
@@ -5015,7 +5157,7 @@ function attachTransform(kind, senderOrReceiver, opts) {
   if (!canEncrypt()) return true;
   function failClosed() {
     // خرابی رمزنگاری = قطع همان مسیر، نه ارسال/دریافت باز.
-    setStatus(t("e2eeFailed"));
+    setStatusKey("e2eeFailed");
     if (kind === "sender" && senderOrReceiver.replaceTrack) {
       senderOrReceiver.replaceTrack(null).catch(function () {});
     } else if (senderOrReceiver.track) {
@@ -5088,12 +5230,14 @@ var e2eeWarnResolve = null;
 var e2eeWarnPromise = null;
 function askPlainContinue(reasonKey) {
   if (e2eeWarnPromise) {
+    e2eeWarnReasonKey = reasonKey;
     $("e2eeWarnText").textContent = t(reasonKey);
     $("e2eeWarnSheet").hidden = false;
     return e2eeWarnPromise;
   }
   e2eeWarnPromise = new Promise(function (resolve) {
     e2eeWarnResolve = resolve;
+    e2eeWarnReasonKey = reasonKey;
     $("e2eeWarnText").textContent = t(reasonKey);
     $("e2eeWarnSheet").hidden = false;
   });
@@ -5110,8 +5254,8 @@ function cancelPlainWarn() {
 }
 function beginSfu(peerList, isReconnect) {
   enqueue(function () { return startSfu(peerList); })
-    .then(function () { if (isReconnect) setStatus(t("reconnected")); })
-    .catch(function () { setStatus(t("sfuFailed")); });
+    .then(function () { if (isReconnect) setStatusKey("reconnected"); })
+    .catch(function () { setStatusKey("sfuFailed"); });
 }
 async function retryLockedChats() {
   var still = [];
@@ -5121,7 +5265,7 @@ async function retryLockedChats() {
       { room: room, sender: item.msg.from });
     if (text !== null) {
       var txtEl = item.el.querySelector(".txt");
-      if (txtEl) txtEl.textContent = text;
+      if (txtEl) { txtEl.textContent = text; item.el.dataset.locked = "0"; }
     } else still.push(item);
   }
   lockedChats = still;
@@ -5313,16 +5457,29 @@ function drawQr(text) {
   var canvas = $("qrCanvas"), ctx = canvas.getContext("2d");
   var matrix = qrMatrix(text);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!matrix) return;
+  canvas.hidden = !matrix;
+  if (!matrix) {
+    document.querySelector("#shareSheet .hint").textContent = t("qrFailed");
+    return;
+  }
   var n = matrix.length, quiet = 4, cell = canvas.width / (n + quiet * 2);
   ctx.fillStyle = "#000000";
   for (var y = 0; y < n; y++) for (var x = 0; x < n; x++)
     if (matrix[y][x]) ctx.fillRect((x + quiet) * cell, (y + quiet) * cell, Math.ceil(cell), Math.ceil(cell));
 }
-function copyText(text, doneMsg) {
-  function done() { setStatus(doneMsg); setTimeout(function () { if (document.body.classList.contains("incall")) updateCount(); }, 4300); }
+function copyText(text, doneKey) {
+  var settled = false;
+  function done() {
+    if (settled) return; settled = true;
+    setStatusKey(doneKey);
+    setTimeout(function () { if (document.body.classList.contains("incall")) updateCount(); }, 4300);
+  }
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    // کلیپ‌بورد بعضی مرورگرها بی‌جواب می‌ماند؛ کاربر نباید بی‌بازخورد بماند.
+    var timer = setTimeout(function () { if (!settled) fallback(); }, 1500);
+    navigator.clipboard.writeText(text).then(
+      function () { clearTimeout(timer); done(); },
+      function () { clearTimeout(timer); if (!settled) fallback(); });
   } else fallback();
   function fallback() {
     var ta = document.createElement("textarea");
@@ -5331,7 +5488,7 @@ function copyText(text, doneMsg) {
     var copied = false;
     try { copied = document.execCommand("copy"); } catch (e) {}
     ta.remove();
-    if (copied) done(); else prompt(t("roomLink"), text);
+    if (copied) done(); else { settled = true; prompt(t("roomLink"), text); }
   }
 }
 function openShare() {
@@ -5351,8 +5508,10 @@ document.addEventListener("keydown", function (e) {
     $("reactBar").classList.remove("show");
   }
 });
-$("copyLinkBtn").onclick = function () { copyText(location.href, t("copied")); };
-$("copyCodeBtn").onclick = function () { copyText(room, t("copied")); };
+$("copyLinkBtn").onclick = function () { copyText(location.href, "copied"); };
+$("copyCodeBtn").onclick = function () {
+  copyText(room, roomIsE2ee() ? "e2eeCodeWarn" : "copied");
+};
 $("nativeShareBtn").onclick = async function () {
   try { await navigator.share({ title: t("appName"), url: location.href }); } catch (e) {}
 };

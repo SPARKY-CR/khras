@@ -37,11 +37,12 @@ function roomCode() {
 // display name cannot visually reorder the bot's own message. ZWNJ (U+200C,
 // needed for Persian) is deliberately kept.
 function clean(value, max) {
-  return String(value || "")
+  // Slice by code point so an emoji at the boundary is not split into a
+  // lone surrogate (which Telegram can reject, looping the retry).
+  return [...String(value || "")
     .replace(/[\u0000-\u001f\u007f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+    .trim()].slice(0, max).join("");
 }
 
 // Constant-time comparison: hash both sides first so neither length nor the

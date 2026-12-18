@@ -769,14 +769,14 @@ check("sync membership diff rotates and verifies",
   src.includes("if (membershipChanged)") && src.includes("updateVerifyCode();"));
 check("epoch stale on welcome blocks chat and media",
   src.includes("epochStale = true; epochReady = false;")
-  && src.includes("if (epochStale) { setStatus(t(\"e2eeChatWaitKey\")); return; }")
+  && src.includes("if (epochStale) { setStatusKey(\"e2eeChatWaitKey\"); return; }")
   && src.includes('workerPost({ type: "stale", stale: true })')
   && src.includes("scheduleRotate(true)"));
 check("chat placeholder appends before decrypt",
   src.indexOf("list.appendChild(div);") < src.indexOf("await KhrasE2EE.decryptChat(msg.enc,"));
 check("lockedChats cleared on history replace", src.includes("lockedChats = [];"));
 check("chat ciphertext length validated pre-send",
-  src.includes("enc.ct.length > 4096") && src.includes('t("chatTooLong")'));
+  src.includes("enc.ct.length > 4096") && src.includes('setStatusKey("chatTooLong")'));
 check("chat AAD room sender contexts",
   src.includes("{ room: room, sender: myId }")
   && src.includes("{ room: room, sender: msg.from }")
@@ -1075,6 +1075,93 @@ check("language switch refreshes dynamic labels + bidi plaintext",
     readme.includes("۲۰۰ تا در کل اتاق") && readme.includes("200 across the room") &&
     !readme.includes("30 across the room"));
 }
+
+
+{
+  // دور دوم: سقف نفرات، بازپخش چت، رضایت plain وسط تأیید، ایموجی نام، i18n/کلاینت
+  const h = makeRoom();
+  const host = addSocket(h, "r9-host");
+  await join(h.room, host, { name: "میزبان", settings: { maxPeers: 8 } });
+  for (let i = 0; i < 3; i++) await join(h.room, addSocket(h, "r9-g" + i));
+  await send(h.room, host, { type: "settings", settings: { maxPeers: 2 } });
+  check("maxPeers shrink clamps to current count",
+    h.room.peers().length === 4 && h.store.get("settings").maxPeers === 4);
+  await send(h.room, host, { type: "settings", settings: { maxPeers: null } });
+  check("maxPeers null does not change cap", h.store.get("settings").maxPeers === 4);
+  await send(h.room, host, { type: "settings", settings: { maxPeers: "3" } });
+  check("maxPeers string does not change cap", h.store.get("settings").maxPeers === 4);
+  await send(h.room, host, { type: "settings", settings: { maxPeers: 99 } });
+  check("maxPeers huge clamps to 8", h.store.get("settings").maxPeers === 8);
+}
+{
+  const h = makeRoom();
+  const host = addSocket(h, "r9-ehost");
+  await join(h.room, host, { settings: { e2ee: true, publicRoom: true },
+    e2eePub: pub("r9hx"), e2eeCapable: true });
+  const enc = { epoch: 7, iv: "AAAAAAAAAAAAAAAA", ct: "BBBB" };
+  await send(h.room, host, { type: "chat", enc });
+  await send(h.room, host, { type: "chat", enc });
+  const hist = h.store.get("chat") || [];
+  check("enc chat replay stored/broadcast once with id",
+    hist.length === 1 && got(host, "chat").length === 1 && !!hist[0].id);
+  await send(h.room, host, { type: "chat", enc: { epoch: 7, iv: "CCCCCCCCCCCCCCCC", ct: "DDDD" } });
+  check("distinct enc chat still accepted", (h.store.get("chat") || []).length === 2);
+}
+{
+  // رضایت plain منتظر وسط awaitهای تأیید نباید برگردد
+  const h = makeRoom();
+  const host = addSocket(h, "r9-phost");
+  await join(h.room, host, { settings: { e2ee: true, publicRoom: false },
+    e2eePub: pub("r9phx"), e2eeCapable: true });
+  const guest = addSocket(h, "r9-pguest");
+  await join(h.room, guest, { e2eePub: pub("r9pgx"), e2eeCapable: true });
+  const origGet = h.room.ctx.storage.get;
+  let delay = true;
+  h.room.ctx.storage.get = async (k) => {
+    if (delay && k === "settings") await new Promise((r) => setTimeout(r, 40));
+    return origGet(k);
+  };
+  const approving = send(h.room, host, { type: "approve", id: guest.att.id });
+  await new Promise((r) => setTimeout(r, 10));
+  await send(h.room, guest, { type: "e2ee-plain" });
+  await approving;
+  delay = false;
+  check("plain consent during approve survives approval",
+    guest.att.e2eePlain === true && guest.att.pending === false);
+}
+{
+  const h = makeRoom();
+  const ws = addSocket(h, "r9-emoji");
+  await join(h.room, ws, { name: "a".repeat(23) + "😀😀" });
+  check("name slice keeps whole emoji",
+    !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(ws.att.name) &&
+    ws.att.name.endsWith("😀"));
+}
+check("i18n rerenders chat/status/dynamic hints",
+  src.includes("function rerenderChatLang()") && src.includes("lastStatusKey") &&
+  src.includes("div.dataset.plainBadge") && src.includes("passwordHintKey") &&
+  src.includes('emptyDiv.dataset.i18n = "chatEmpty"'));
+check("epoch seq reserved synchronously + distributor rechecked",
+  src.includes("epochSeqIn[msg.from] = msg.seq;\n  if (!(await verifyPeerPub") &&
+  src.includes("distributorId() === msg.from"));
+check("rotate single-flight wrap-then-commit",
+  src.includes("rotateInFlight") && src.includes("wrappedAll") &&
+  src.indexOf("wrappedAll.push") < src.indexOf("setEpochEverywhere(epochId, epochKey);\n    var seq"));
+check("screen double-click guard + stale publish dropped",
+  src.includes("screenBusy") && src.includes("screenStream !== stream"));
+check("audio-only restart does not republish video/screen",
+  src.includes('track.kind === "video" && (!camPublish || audioOnly)') &&
+  src.includes("!audioOnly && screenStream") && src.includes("senders.screen"));
+check("flip keeps fresh cam when current was stopped",
+  src.includes('current.readyState === "live") {\n    // وسط چرخش'));
+check("lock button optimistic toggle",
+  src.includes("roomLocked = !roomLocked; roomSettings.locked = roomLocked;"));
+check("copy code warns in e2ee room + qr fallback",
+  src.includes('roomIsE2ee() ? "e2eeCodeWarn" : "copied"') &&
+  src.includes('t("qrFailed")') && src.includes("canvas.hidden = !matrix"));
+check("chat dedup by id client-side",
+  src.includes("seenChatIds.has(msg.id)") && src.includes("seenChatIds = new Set();"));
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

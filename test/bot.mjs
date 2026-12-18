@@ -223,6 +223,16 @@ check("help explains /khras and the E2EE default", () => {
   });
 }
 
+
+// --- title slice keeps whole emoji (no lone surrogate to Telegram) ---
+sent.length = 0;
+await post("/khras " + "a".repeat(39) + "😀😀");
+check("title boundary emoji not split", () => {
+  assert.equal(sent.length, 1);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(sent[0].body.text));
+  assert.ok(sent[0].body.text.includes("😀"));
+});
+
 // --- global cap (last: fills this isolate's minute window) ---
 {
   const before = successfulSends;

@@ -126,7 +126,9 @@ def pick(*keys):
     return ""
 i = pick("uid", "id", "appId", "keyId")
 s = pick("secret", "appSecret", "token", "key")
-if i and s:
+# Print the id even without a secret: the resource was created, and cleanup
+# needs its id to delete it instead of orphaning it.
+if i:
     print(i, s)
 '
 }
@@ -164,6 +166,8 @@ if [ "$MODE" = "self-test" ]; then
   [ "$out" = "app123 s3cr3t" ] || { echo "FAIL sfu parse: $out"; exit 1; }
   out=$(echo '{"result":{"keyId":"k9","token":"t9"}}' | parse_id_secret)
   [ "$out" = "k9 t9" ] || { echo "FAIL turn parse: $out"; exit 1; }
+  out=$(echo '{"result":{"uid":"app123"}}' | parse_id_secret)
+  [ "$out" = "app123 " ] || { echo "FAIL id-only parse: '$out'"; exit 1; }
   out=$(echo '{"success":false,"errors":[{"message":"nope"}]}' | parse_id_secret)
   [ -z "$out" ] || { echo "FAIL error parse: $out"; exit 1; }
   out=$(echo '{"result":[{"id":"aaa","name":"One"},{"id":"bbb","name":"Two"}]}' | parse_accounts)
@@ -269,7 +273,7 @@ TOKEN="${CF_API_TOKEN:-}"
 ACCOUNT_ID="${CF_ACCOUNT_ID:-}"
 unset CF_API_TOKEN CF_ACCOUNT_ID CLOUDFLARE_API_TOKEN || true
 
-SFU_APP_ID="" TURN_KEY_ID="" SECRETS_DIR="" DEPLOYED=0
+SFU_APP_ID="" TURN_KEY_ID="" SECRETS_DIR="" DEPLOYED=0 DEPLOY_STARTED=0
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
@@ -283,6 +287,10 @@ cleanup() {
       [ -n "$TURN_KEY_ID" ] && echo "  TURN_KEY_ID=$TURN_KEY_ID" >&2
     else
       echo "Cleaning up what this run created…" >&2
+      if [ "$DEPLOY_STARTED" = 1 ]; then
+        echo "Note: the deploy had started, so a partial Worker '$WORKER_NAME'" >&2
+        echo "may exist in the dashboard; check/delete it there if unwanted." >&2
+      fi
       if [ -n "$TURN_KEY_ID" ]; then
         if api DELETE "/accounts/$ACCOUNT_ID/calls/turn_keys/$TURN_KEY_ID" \
              >/dev/null 2>&1; then
@@ -569,6 +577,7 @@ chmod 700 "$SECRETS_DIR"
 chmod 600 "$SECRETS_DIR/secrets.env"
 # The token enters an environment only here, for wrangler itself, from the
 # already-warmed npx cache.
+DEPLOY_STARTED=1
 CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" \
   npx --yes "wrangler@$WRANGLER_VERSION" deploy --name "$WORKER_NAME" \
     --secrets-file "$SECRETS_DIR/secrets.env"
