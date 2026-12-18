@@ -65,6 +65,9 @@ const SEC_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Permissions-Policy": "camera=(self), microphone=(self), display-capture=(self)",
   "X-Frame-Options": "DENY",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Strict-Transport-Security": "max-age=15552000",
 };
 
 function withSec(headers) {
@@ -511,7 +514,10 @@ export class CallRoom {
     if (!pub) return null;
     const pubKey = pub.x + "." + pub.y;
     let pubs = (await this.ctx.storage.get("approvedPubs")) || [];
-    if (!pubs.includes(pubKey)) pubs.push(pubKey);
+    // فعال‌ترین تأییدها آخر می‌مانند؛ صدور دوباره جای کلید را تازه می‌کند تا
+    // عضو فعال با آمدن تأییدهای تازه از سقف ۳۲ بیرون نیفتد.
+    pubs = pubs.filter((k) => k !== pubKey);
+    pubs.push(pubKey);
     pubs = pubs.slice(-32);
     await this.ctx.storage.put("approvedPubs", pubs);
     const kept = new Set(pubs);
@@ -528,6 +534,23 @@ export class CallRoom {
     for (const k of Object.keys(hashes)) if (!kept.has(k)) delete hashes[k];
     await this.ctx.storage.put("resumeHashes", hashes);
     return token;
+  }
+
+  // مجموعه‌های «بسته‌شده» در اتاق پررفت‌وآمد بی‌نهایت رشد نمی‌کنند:
+  // اول شناسه‌های سوکت‌های رفته، بعد قدیمی‌ترین‌ها هرس می‌شوند.
+  pruneClosedSets() {
+    if (this._closedHandled.size <= 512 && this._leftBroadcast.size <= 512) return;
+    const live = new Set();
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (a && a.id) live.add(a.id);
+    }
+    for (const set of [this._closedHandled, this._leftBroadcast]) {
+      for (const id of [...set]) if (!live.has(id) && set.size > 512) set.delete(id);
+      for (const id of [...set].slice(0, Math.max(0, set.size - 512))) {
+        if (!live.has(id)) set.delete(id);
+      }
+    }
   }
 
   // منتظرها بدون میزبان خودکار میزبان نمی‌شوند؛ با پیام روشن بسته می‌شوند.
@@ -696,6 +719,15 @@ export class CallRoom {
         const key = this.monthKey();
         const minutes = ((await this.ctx.storage.get(key)) || 0) + add;
         await this.ctx.storage.put(key, minutes);
+        // کلید ماه‌های گذشته انباشته نمی‌شود؛ سقف ماهانه است و ماه کهنه لازم نیست.
+        try {
+          if (this.ctx.storage.list) {
+            const entries = await this.ctx.storage.list({ prefix: "usage:" });
+            for (const k of entries.keys()) {
+              if (k !== key) await this.ctx.storage.delete(k);
+            }
+          }
+        } catch (e) {}
         return json({ ok: true, minutes });
       });
     }
@@ -743,24 +775,46 @@ export class CallRoom {
         return mine;
       };
 
+      // سقف‌ها پنجره‌ای‌اند نه مادام‌العمر: تماس طولانی با چند بازسازی
+      // اتصال (تغییر شبکه/رمزنگاری) نباید برای همیشه از ICE/session بیفتد؛
+      // سقف هر منبع در Worker پشتوانه‌ی سوءاستفاده از TURN است.
+      const windowed = (field, limit, windowMs) => {
+        const now = Date.now();
+        const times = (Array.isArray(att[field]) ? att[field] : [])
+          .filter((t) => typeof t === "number" && now - t < windowMs);
+        if (times.length >= limit) return null;
+        times.push(now);
+        return times;
+      };
+      const failWindow = (field) => {
+        const now = Date.now();
+        return (Array.isArray(att[field]) ? att[field] : [])
+          .filter((t) => typeof t === "number" && now - t < 600000);
+      };
       if (body.action === "ice") {
-        if ((att.iceCount || 0) >= 6) return json({ ok: false, error: "ice-cap" }, 429);
-        save({ iceCount: (att.iceCount || 0) + 1 });
+        const iceTimes = windowed("iceTimes", 6, 600000);
+        if (!iceTimes) return json({ ok: false, error: "ice-cap" }, 429);
+        save({ iceTimes, iceCount: iceTimes.length });
         return json({ ok: true });
       }
       if (body.action === "session") {
-        if ((att.sessionCount || 0) >= 3) return json({ ok: false, error: "session-cap" }, 429);
-        save({ sessionCount: (att.sessionCount || 0) + 1 });
+        const sessionTimes = windowed("sessionTimes", 3, 600000);
+        if (!sessionTimes) return json({ ok: false, error: "session-cap" }, 429);
+        save({ sessionTimes, sessionCount: sessionTimes.length });
         return json({ ok: true });
       }
       if (body.action === "register-session") {
+        if (typeof body.sessionId !== "string" ||
+            !/^[A-Za-z0-9-]{8,64}$/.test(body.sessionId)) {
+          return json({ ok: false, error: "bad-session" }, 400);
+        }
         // session تازه‌ی SFU به همین نفر و همین اتاق قفل می‌شود.
-        save({ sessionId: String(body.sessionId).slice(0, 64), tracks: [],
+        save({ sessionId: body.sessionId, tracks: [],
                subscribed: [], subCount: 0 });
         return json({ ok: true });
       }
       if (body.action === "publish") {
-        if ((att.publishFailCount || 0) >= 20) {
+        if (failWindow("publishFailTimes").length >= 20) {
           return json({ ok: false, error: "publish-fail-cap" }, 429);
         }
         if (!att.sessionId || body.sessionId !== att.sessionId) {
@@ -859,11 +913,13 @@ export class CallRoom {
       }
       // پس‌دادن شمارنده وقتی بالادست (SFU) شکست خورد؛ فقط Worker این را صدا می‌زند.
       if (body.action === "ice-refund") {
-        save({ iceCount: Math.max(0, (att.iceCount || 0) - 1) });
+        const iceTimes = (Array.isArray(att.iceTimes) ? att.iceTimes : []).slice(0, -1);
+        save({ iceTimes, iceCount: iceTimes.length });
         return json({ ok: true });
       }
       if (body.action === "session-refund") {
-        save({ sessionCount: Math.max(0, (att.sessionCount || 0) - 1) });
+        const sessionTimes = (Array.isArray(att.sessionTimes) ? att.sessionTimes : []).slice(0, -1);
+        save({ sessionTimes, sessionCount: sessionTimes.length });
         return json({ ok: true });
       }
       if (body.action === "subscribe-refund") {
@@ -876,15 +932,17 @@ export class CallRoom {
         return json({ ok: true });
       }
       if (body.action === "publish-failed") {
-        save({ publishFailCount: (att.publishFailCount || 0) + 1 });
+        const publishFailTimes = failWindow("publishFailTimes").concat(Date.now());
+        save({ publishFailTimes, publishFailCount: publishFailTimes.length });
         return json({ ok: true });
       }
       if (body.action === "renegotiate-failed") {
-        save({ renegotiateFailCount: (att.renegotiateFailCount || 0) + 1 });
+        const renegotiateFailTimes = failWindow("renegotiateFailTimes").concat(Date.now());
+        save({ renegotiateFailTimes, renegotiateFailCount: renegotiateFailTimes.length });
         return json({ ok: true });
       }
       if (body.action === "renegotiate") {
-        if ((att.renegotiateFailCount || 0) >= 20) {
+        if (failWindow("renegotiateFailTimes").length >= 20) {
           return json({ ok: false, error: "renegotiate-fail-cap" }, 429);
         }
         if (!att.sessionId || body.sessionId !== att.sessionId) {
@@ -937,6 +995,7 @@ export class CallRoom {
   }
 
   async handleAlarm() {
+    this.pruneClosedSets();
     const now = Date.now();
     // ثبت دوره‌ای مصرف همه‌ی حاضرها (حتی بدون ping) و بستن اتاق در سقف.
     let accrued = 0;
@@ -1668,15 +1727,10 @@ export class CallRoom {
   async handleClose(ws) {
     const att = ws.deserializeAttachment();
     if (!att) return;
+    this.pruneClosedSets();
     // close و error هر دو می‌آیند؛ فقط اولی اثر دارد.
     if (this._closedHandled.has(att.id)) return;
     this._closedHandled.add(att.id);
-    if (this._closedHandled.size > 512) {
-      for (const old of [...this._closedHandled].slice(0, 256)) {
-        this._closedHandled.delete(old);
-        this._leftBroadcast.delete(old);
-      }
-    }
     if (att.name === null) { await this.scheduleAlarm(); return; }
     if (att.pending) {
       await this.notifyHostQueue();
@@ -2371,7 +2425,7 @@ const PAGE = `<!doctype html>
   #status { display:none; margin-inline-start:auto; color:var(--mist); font-size:13px; text-align:end; }
   body.incall #status { display:block; }
   #langBtn { flex:none; pointer-events:auto; margin-inline-start:auto; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.18); color:var(--foam);
-             border-radius:999px; padding:7px 14px; font-size:13px; font-weight:700; }
+             border-radius:999px; padding:7px 14px; font-size:13px; font-weight:700; min-height:44px; }
   body.incall #langBtn { margin-inline-start:0; }
   main { flex:1; min-height:0; padding:0; width:100%; display:flex; flex-direction:column; }
   #joinBox { position:fixed; inset:0; z-index:1; background:#000; }
@@ -2436,10 +2490,10 @@ const PAGE = `<!doctype html>
   #lobbySettingsBtn { display:inline-flex; align-items:center; gap:7px;
              background:rgba(10,10,10,.78); border:1px solid rgba(255,255,255,.16);
              border-radius:999px; padding:8px 16px; color:var(--mist);
-             font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; }
+             font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; min-height:44px; }
   #roomHint .chip { display:inline-flex; align-items:center; gap:8px; background:rgba(10,10,10,.78);
              border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:8px 16px;
-             color:var(--mist); font-size:13px; font-family:inherit; cursor:pointer; }
+             color:var(--mist); font-size:13px; font-family:inherit; cursor:pointer; min-height:44px; }
   #roomHint .chip.copied { border-color:var(--amber); color:var(--amber); }
   #roomHint .chip b { color:var(--amber); letter-spacing:2px; font-size:14px;
              font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; direction:ltr; }
@@ -2502,7 +2556,7 @@ const PAGE = `<!doctype html>
   .tile.local.pip .label .flipFab { pointer-events:auto; }
   .tile.local.pip .namePill, .tile.pip-remote .namePill { padding:4px 10px;
               background:rgba(10,10,10,.78); border:1px solid rgba(255,184,77,.35); }
-  .pipResize { display:none; position:absolute; z-index:6; top:0; left:0; width:34px; height:34px;
+  .pipResize { display:none; position:absolute; z-index:6; top:0; left:0; width:44px; height:44px;
               cursor:nwse-resize; touch-action:none; }
   .pipResize::before { content:""; position:absolute; top:7px; left:7px; width:14px; height:14px;
               border-top:3px solid rgba(255,184,77,.9); border-left:3px solid rgba(255,184,77,.9);
@@ -2633,7 +2687,7 @@ const PAGE = `<!doctype html>
   #reactBar .inner { pointer-events:auto; display:flex; gap:4px; align-items:center;
               background:rgba(14,14,14,.98); border:1px solid rgba(255,255,255,.16);
               border-radius:999px; padding:8px 12px; box-shadow:0 12px 36px rgba(0,0,0,.55); }
-  #reactBar button { background:transparent; font-size:26px; padding:6px 8px; border-radius:50%; line-height:1; }
+  #reactBar button { background:transparent; font-size:26px; padding:6px 8px; min-width:44px; min-height:44px; border-radius:50%; line-height:1; }
   #reactBar button:active { transform:scale(1.25); }
   #handBtn { font-size:15px !important; font-weight:700; color:var(--foam);
              border:1px solid var(--line) !important; border-radius:999px !important; padding:9px 14px !important; }
@@ -2644,7 +2698,7 @@ const PAGE = `<!doctype html>
   .person .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .person .tag { font-size:11px; color:var(--amber); border:1px solid rgba(255,184,77,.5);
                  border-radius:999px; padding:2px 9px; font-weight:700; }
-  .person button { background:#3a1512; color:#ff8a7a; border-radius:999px; padding:7px 14px;
+  .person button { background:#3a1512; color:#ff8a7a; border-radius:999px; padding:7px 14px; min-height:44px;
                    font-size:12.5px; font-weight:700; flex:none; }
   .person button.transfer { background:rgba(255,184,77,.1); color:var(--amber);
                    border:1px solid rgba(255,184,77,.5); }
@@ -2652,7 +2706,7 @@ const PAGE = `<!doctype html>
              width:100%; padding:10px 14px; border-radius:16px; background:#181818;
              border:1px solid var(--line); font-size:15px; font-weight:700; }
   .stepper .ctl { display:flex; align-items:center; gap:12px; }
-  .stepper .ctl button { width:38px; height:38px; border-radius:50%; padding:0;
+  .stepper .ctl button { width:44px; height:44px; border-radius:50%; padding:0;
              font-size:20px; font-weight:800; background:#232323; color:var(--amber); }
   .stepper .ctl b { min-width:22px; text-align:center; color:var(--amber); font-size:17px; }
   .sectLabel { text-align:start; color:var(--mist); font-size:12.5px; font-weight:700; margin:16px 2px 8px; }
@@ -2661,20 +2715,20 @@ const PAGE = `<!doctype html>
                font-size:12px; font-weight:800; background:rgba(10,10,10,.78);
                border:1px solid rgba(255,255,255,.2); color:var(--mist);
                font-family:inherit; cursor:default; }
-  #e2eeBadge.hostToggle { cursor:pointer; pointer-events:auto; padding:8px 15px; }
+  #e2eeBadge.hostToggle { cursor:pointer; pointer-events:auto; padding:8px 15px; min-height:44px; }
   #e2eeBadge.on { color:#7be495; border-color:rgba(123,228,149,.6); }
   #e2eeBadge.plain { color:#ff8a7a; border-color:rgba(255,138,122,.65); }
   #e2eeBadge.wait { color:var(--amber); border-color:rgba(255,184,77,.6); }
   #verifyCode { color:var(--mist); font-size:12.5px; margin-top:10px; direction:ltr; }
   /* نشان مصرف ماه: همیشه بالای صفحه، فقط برای میزبان */
-  #usageBadge { position:fixed; z-index:21; top:calc(98px + env(safe-area-inset-top));
+  #usageBadge { position:fixed; z-index:21; top:calc(110px + env(safe-area-inset-top));
                inset-inline-start:16px; max-width:min(80vw, 330px); border-radius:16px;
                padding:7px 12px 9px; padding-inline-end:52px; font-size:12px;
                font-weight:700; line-height:1.7;
                background:rgba(10,10,10,.78); border:1px solid rgba(255,184,77,.55);
                color:var(--foam); backdrop-filter:blur(6px); }
   #usageBadge .uHide { position:absolute; top:2px; inset-inline-end:2px; width:40px;
-               height:40px; min-width:40px; min-height:40px; border-radius:50%; padding:11px; background:transparent;
+               height:44px; min-width:44px; min-height:44px; border-radius:50%; padding:11px; background:transparent;
                color:var(--mist); display:flex; align-items:center; justify-content:center; }
   #usageBadge .uHide svg { width:100%; height:100%; }
   #usageBadge .uHide:active { background:rgba(255,255,255,.14); color:var(--foam); }
@@ -2839,8 +2893,8 @@ const PAGE = `<!doctype html>
              placeholder="رمز اتاق (اختیاری)" maxlength="64" autocomplete="off">
       <div class="stepper" id="roomTypeRow"><span data-i18n="roomType">نوع اتاق</span>
         <span class="ctl">
-          <button type="button" id="typePrivate" style="width:auto;border-radius:999px;padding:8px 14px;font-size:13px"></button>
-          <button type="button" id="typePublic" style="width:auto;border-radius:999px;padding:8px 14px;font-size:13px"></button>
+          <button type="button" id="typePrivate" style="width:auto;border-radius:999px;padding:8px 14px;font-size:13px;min-height:44px"></button>
+          <button type="button" id="typePublic" style="width:auto;border-radius:999px;padding:8px 14px;font-size:13px;min-height:44px"></button>
         </span>
       </div>
       <div class="stepper"><span data-i18n="maxPeople">حداکثر نفرات</span>

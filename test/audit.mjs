@@ -808,9 +808,9 @@ check("PC restart clears remote tracks + one analyser",
   src.includes("entry.stream.removeTrack(tr)")
   && src.includes("analysers = analysers.filter(function (a) { return a.tile === localTile; })")
   && src.includes("if (a.tile !== tile) return true;"));
-check("landscape labels, usage hide 40, pip clamp reserve",
+check("landscape labels, usage hide 44, pip clamp reserve",
   src.includes(".tile.last-row .label { bottom:calc(88px")
-  && src.includes("width:40px;\n               height:40px; min-width:40px")
+  && src.includes("height:44px; min-width:44px; min-height:44px")
   && src.includes("innerHeight - h - 156"));
 check("language switch refreshes dynamic labels + bidi plaintext",
   src.includes("renderPeople();") && src.includes("unicode-bidi:plaintext"));
@@ -1162,6 +1162,56 @@ check("copy code warns in e2ee room + qr fallback",
 check("chat dedup by id client-side",
   src.includes("seenChatIds.has(msg.id)") && src.includes("seenChatIds = new Set();"));
 
+// (round3) soak/churn: سقف پنجره‌ای، هرس مجموعه‌ها، ماه کهنه، type confusion
+{
+  const h = makeRoom();
+  const host = addSocket(h);
+  await join(h.room, host, { name: "میزبان" });
+  const auth = (action, extra = {}) => h.room.fetch(new Request("https://room/api-auth", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign(
+      { id: host.att.id, token: host.att.token, action }, extra)) }));
+  let iceOk = 0;
+  for (let i = 0; i < 7; i++) if ((await auth("ice")).ok) iceOk++;
+  check("ice cap holds inside window", iceOk === 6);
+  // پنجره که بگذرد (مهرها کهنه شوند) تماس طولانی دوباره ICE می‌گیرد.
+  const att = host.deserializeAttachment();
+  att.iceTimes = att.iceTimes.map((t) => t - 601000);
+  att.sessionTimes = [Date.now() - 601000, Date.now() - 601000, Date.now() - 601000];
+  att.publishFailTimes = Array.from({ length: 25 }, () => Date.now() - 601000);
+  host.serializeAttachment(att);
+  check("ice allowed again after window (long call)", (await auth("ice")).ok);
+  check("session allowed again after window", (await auth("session")).ok);
+  await auth("register-session", { sessionId: "sess-12345678" });
+  check("publish allowed after old failures expire",
+    (await auth("publish", { sessionId: "sess-12345678",
+      tracks: [{ slot: "audio", mid: "0" }] })).ok);
+  check("register-session rejects non-string sessionId",
+    (await auth("register-session", { sessionId: { x: 1 } })).status === 400
+    && host.att.sessionId === "sess-12345678");
+  // churn: مجموعه‌های بسته‌شده از سقف رد نمی‌شوند
+  for (let i = 0; i < 600; i++) {
+    h.room._closedHandled.add("gone-" + i);
+    h.room._leftBroadcast.add("gone-" + i);
+  }
+  await h.room.alarm();
+  check("closed sets pruned on alarm",
+    h.room._closedHandled.size <= 512 && h.room._leftBroadcast.size <= 512);
+  // کلید ماه کهنه با ثبت مصرف پاک می‌شود
+  h.store.set("usage:2020-01", 123);
+  await h.room.fetch(new Request("https://internal/usage-add", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ minutes: 1 }) }));
+  check("old usage month keys pruned", !h.store.has("usage:2020-01"));
+  check("security headers coop/corp/hsts",
+    src.includes('"Cross-Origin-Opener-Policy": "same-origin"')
+    && src.includes('"Cross-Origin-Resource-Policy": "same-origin"')
+    && src.includes('"Strict-Transport-Security"'));
+  check("touch targets at least 44px",
+    src.includes(".stepper .ctl button { width:44px; height:44px;")
+    && src.includes("width:44px; height:44px;\n              cursor:nwse-resize")
+    && src.includes("#reactBar button") && src.includes("min-width:44px; min-height:44px"));
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
