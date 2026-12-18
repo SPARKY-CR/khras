@@ -751,9 +751,10 @@ check("client stores resume token per room in sessionStorage",
     !h.store.has("rate:old") && h.store.has("rate:new")
     && Math.abs(h.alarms[h.alarms.length - 1] - future) < 5000);
   const host = addSocket(h);
-  await join(h.room, host, { name: "میزبان" });
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: true },
+    e2eePub: pub("cthx"), e2eeCapable: true });
   const guest = addSocket(h);
-  await join(h.room, guest, { name: "مهمان" });
+  await join(h.room, guest, { name: "مهمان", e2eePub: pub("ctgx"), e2eeCapable: true });
   await send(h.room, guest, { type: "chat",
     enc: { epoch: 1, iv: "AAAAAAAAAAAAAAAA", ct: "A".repeat(3000) } });
   check("chat ciphertext cap raised to 4096",
@@ -923,6 +924,156 @@ check("language switch refreshes dynamic labels + bidi plaintext",
   check("pending guest admitted when room goes public",
     got(guest, "welcome").length === 1 && h.room.pendingList().length === 0 &&
     h.room.peers().some((peer) => peer.att.id === guest.att.id));
+}
+
+
+// (16) راند دیباگ ۱: هشت فرضیه‌ی حمله/فاز
+{
+  // عمومی‌شدن اتاق توکن بازگشت نمی‌دهد؛ خصوصی‌شدن دوباره تأیید می‌خواهد
+  const h = makeRoom();
+  const host = addSocket(h, "r1-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: false },
+    e2eePub: pub("r1hx"), e2eeCapable: true });
+  const guest = addSocket(h, "r1-guest");
+  await join(h.room, guest, { name: "مهمان", e2eePub: pub("r1gx"), e2eeCapable: true });
+  await send(h.room, host, { type: "settings", settings: { publicRoom: true } });
+  const w = got(guest, "welcome")[0];
+  check("public-switch admission gets no resume token",
+    !!w && !w.resumeToken &&
+    !(h.store.get("approvedPubs") || []).includes(pubKeyOf("r1gx")));
+  await send(h.room, host, { type: "settings", settings: { publicRoom: false } });
+  await h.room.webSocketClose(guest);
+  const back = addSocket(h, "r1-guest2");
+  await join(h.room, back, { name: "مهمان", e2eePub: pub("r1gx"), e2eeCapable: true });
+  check("public-admitted guest needs approval after re-private",
+    got(back, "pending").length === 1 && got(back, "welcome").length === 0);
+}
+{
+  // ناتوانِ دارای کلید و توانمندِ بی‌کلید: سرور plain ثبت می‌کند
+  for (const [label, msg] of [
+    ["incapable with pubkey", { e2eePub: pub("r2gx"), e2eeCapable: false, e2eePlain: false }],
+    ["capable without pubkey", { e2eePub: null, e2eeCapable: true, e2eePlain: false }],
+  ]) {
+    const h = makeRoom();
+    const host = addSocket(h, "r2-host-" + label);
+    await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: false },
+      e2eePub: pub("r2hx"), e2eeCapable: true });
+    const guest = addSocket(h, "r2-guest-" + label);
+    await join(h.room, guest, Object.assign({ name: "مهمان" }, msg));
+    const queue = got(host, "join-queue").at(-1).queue;
+    check(label + " shown plain in queue", queue[0].e2eePlain === true);
+    await send(h.room, host, { type: "approve", id: guest.att.id });
+    check(label + " recorded plain after approve", guest.att.e2eePlain === true &&
+      (msg.e2eePub
+        ? (h.store.get("approvedPlain") || {})[pubKeyOf("r2gx")] === true
+        : true));
+    await send(h.room, host, { type: "e2ee-epoch", to: guest.att.id, epoch: 1, seq: 1,
+      iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
+    check(label + " gets no epoch relay", got(guest, "e2ee-epoch").length === 0);
+  }
+}
+{
+  // چت رمزدار از عضو plain یا در اتاق باز ذخیره/پخش نمی‌شود
+  const h = makeRoom();
+  const host = addSocket(h, "r4-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: false },
+    e2eePub: pub("r4hx"), e2eeCapable: true });
+  const plain = addSocket(h, "r4-plain");
+  await join(h.room, plain, { name: "مهمان", e2eePub: pub("r4px"),
+    e2eeCapable: false, e2eePlain: true });
+  await send(h.room, host, { type: "approve", id: plain.att.id });
+  await send(h.room, plain, { type: "chat",
+    enc: { epoch: 1, iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } });
+  check("enc chat from plain member dropped",
+    got(host, "chat").length === 0 && !(h.store.get("chat") || []).length);
+  const h2 = makeRoom();
+  const host2 = addSocket(h2, "r4-host2");
+  await join(h2.room, host2, { name: "میزبان", e2eePub: pub("r4h2"), e2eeCapable: true });
+  await send(h2.room, host2, { type: "chat",
+    enc: { epoch: 1, iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } });
+  check("enc chat in non-e2ee room dropped", !(h2.store.get("chat") || []).length);
+}
+{
+  // اشتراک کهنه هرس می‌شود؛ سقف با رفت‌وآمد پر نمی‌ماند
+  const h = makeRoom();
+  const host = addSocket(h, "r5-host");
+  await join(h.room, host, { name: "میزبان" });
+  const guest = addSocket(h, "r5-guest");
+  await join(h.room, guest, { name: "مهمان" });
+  const hAtt = host.deserializeAttachment();
+  hAtt.sessionId = "r5-host-session";
+  hAtt.subscribed = Array.from({ length: 24 }, (_, i) => "gone" + i + "|gone-audio");
+  host.serializeAttachment(hAtt);
+  const gAtt = guest.deserializeAttachment();
+  gAtt.sessionId = "r5-guest-session";
+  gAtt.tracks = [{ trackName: gAtt.id + "-audio", kind: "audio", slot: "audio", mid: "1" }];
+  guest.serializeAttachment(gAtt);
+  const res = await h.room.fetch(new Request("https://room/api-auth", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: hAtt.id, token: hAtt.token, action: "subscribe",
+      sessionId: "r5-host-session",
+      tracks: [{ sessionId: "r5-guest-session", trackName: gAtt.id + "-audio" }] }),
+  }));
+  check("stale subscriptions pruned before cap", res.status === 200 &&
+    host.att.subscribed.length === 1);
+}
+{
+  // یک منبع صف تأیید را پر نمی‌کند (هم‌زمان هم)
+  const h = makeRoom();
+  const host = addSocket(h, "r6-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: false },
+    e2eePub: pub("r6hx"), e2eeCapable: true });
+  const flood = Array.from({ length: 8 }, () => addSocket(h, "r6-same"));
+  await Promise.all(flood.map((ws, i) =>
+    join(h.room, ws, { name: "مهمان" + i, e2eePub: pub("r6g" + i), e2eeCapable: true })));
+  check("pending queue per-source cap holds concurrently",
+    h.room.pendingList().length === 3);
+  const legit = addSocket(h, "r6-other");
+  await join(h.room, legit, { name: "مهمان", e2eePub: pub("r6lx"), e2eeCapable: true });
+  check("other source still queues after flood", got(legit, "pending").length === 1);
+}
+{
+  // نقشه‌ی plain هرس می‌شود، نام نامرئی‌ها را ندارد، slot/mid اعتبارسنجی می‌شود
+  const h = makeRoom();
+  for (let i = 0; i < 40; i++) await h.room.issueResumeToken(pub("r8p" + i), false);
+  check("approvedPlain pruned with approvedPubs",
+    Object.keys(h.store.get("approvedPlain") || {}).length === 32 &&
+    Object.keys(h.store.get("resumeHashes") || {}).length === 32);
+  const ws = addSocket(h, "r8-name");
+  await join(h.room, ws, { name: "A\u061cB\u200bC\u2060D\u00adE\u2063F" });
+  check("invisible bidi chars stripped from name", ws.att.name === "ABCDEF");
+  const hAtt = ws.deserializeAttachment();
+  hAtt.sessionId = "r8-session";
+  ws.serializeAttachment(hAtt);
+  const api = (body) => h.room.fetch(new Request("https://room/api-auth", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ id: hAtt.id, token: hAtt.token,
+      sessionId: "r8-session" }, body)),
+  }));
+  const dup = await api({ action: "publish",
+    tracks: [{ mid: "0", slot: "audio" }, { mid: "1", slot: "audio" }] });
+  check("duplicate slot publish rejected", dup.status === 400);
+  const badMid = await api({ action: "publish", tracks: [{ slot: "video" }] });
+  const objMid = await api({ action: "publish", tracks: [{ mid: { x: 1 }, slot: "video" }] });
+  check("invalid mid publish rejected", badMid.status === 400 && objMid.status === 400);
+  await api({ action: "published-record", tracks: [
+    { slot: "audio", trackName: hAtt.id + "-audio", mid: "0" },
+    { slot: "audio", trackName: hAtt.id + "-audio", mid: "1" },
+    { slot: "video", trackName: hAtt.id + "-video", mid: "bad mid!" },
+  ] });
+  check("published-record dedupes slot and drops bad mid",
+    ws.att.tracks.length === 1 && ws.att.tracks[0].mid === "1");
+}
+{
+  // متن‌های کهنه‌ی ربات/README با پیش‌فرض واقعی هم‌خوان‌اند
+  const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const botReadme = fs.readFileSync(new URL("../bot/README.md", import.meta.url), "utf8");
+  const botSrc = fs.readFileSync(new URL("../bot/bot.js", import.meta.url), "utf8");
+  check("bot/README E2EE default text current",
+    !botSrc.includes("E2EE) ندارد") && !readme.includes("not E2EE by default") &&
+    !botReadme.includes("not** end-to-end encrypted by default") &&
+    readme.includes("۲۰۰ تا در کل اتاق") && readme.includes("200 across the room") &&
+    !readme.includes("30 across the room"));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

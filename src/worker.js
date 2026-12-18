@@ -32,6 +32,8 @@ const PW_MAX_PER_ROOM = 200;
 const PW_PBKDF2_ITER = 100000; // سقف مجاز PBKDF2 در Workers
 const PUB_COORD_RE = /^[A-Za-z0-9_-]{43}$/; // مختصات P-256: ۳۲ بایت base64url بدون padding
 const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
+const MAX_PENDING = 8;
+const MAX_PENDING_PER_SOURCE = 3; // یک منبع صف تأیید را پر نمی‌کند (خانواده‌ی پشت یک IP جا دارد)
 const REACTIONS = ["❤️", "👍", "👏", "😂", "🎉"];
 const SLOTS = { audio: "audio", video: "video", screen: "video" };
 const DEFAULT_SETTINGS = { locked: false, maxPeers: MAX_PEERS, chatOn: true, e2ee: true, publicRoom: false, hasPassword: false };
@@ -103,7 +105,7 @@ function timingSafeEqualHex(a, b) {
 // اسم نتواند رابط بقیه را جابه‌جا یا جعل کند.
 function cleanName(raw) {
   const cleaned = String(raw || "")
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
     .trim().slice(0, 24).trim();
   return cleaned || "Guest";
 }
@@ -506,21 +508,22 @@ export class CallRoom {
   async issueResumeToken(pub, plain) {
     if (!pub) return null;
     const pubKey = pub.x + "." + pub.y;
-    const pubs = (await this.ctx.storage.get("approvedPubs")) || [];
-    if (!pubs.includes(pubKey)) {
-      pubs.push(pubKey);
-      await this.ctx.storage.put("approvedPubs", pubs.slice(-32));
-    }
+    let pubs = (await this.ctx.storage.get("approvedPubs")) || [];
+    if (!pubs.includes(pubKey)) pubs.push(pubKey);
+    pubs = pubs.slice(-32);
+    await this.ctx.storage.put("approvedPubs", pubs);
+    const kept = new Set(pubs);
     // وضعیت «بدون رمزنگاری» به همان تأیید بسته است؛ تغییرش تأیید تازه می‌خواهد.
+    // نقشه‌ی plain و هش‌ها هم با همان سقف هرس می‌شوند تا بی‌نهایت رشد نکنند.
     const plainMap = (await this.ctx.storage.get("approvedPlain")) || {};
     plainMap[pubKey] = !!plain;
+    for (const k of Object.keys(plainMap)) if (!kept.has(k)) delete plainMap[k];
     await this.ctx.storage.put("approvedPlain", plainMap);
     const token = randomTokenHex();
     const hashes = (await this.ctx.storage.get("resumeHashes")) || {};
     const now = Date.now();
     hashes[pubKey] = { hash: await sha256Hex(token), exp: now + RESUME_TTL_MS };
-    const keys = Object.keys(hashes);
-    for (const k of keys.slice(0, Math.max(0, keys.length - 32))) delete hashes[k];
+    for (const k of Object.keys(hashes)) if (!kept.has(k)) delete hashes[k];
     await this.ctx.storage.put("resumeHashes", hashes);
     return token;
   }
@@ -763,10 +766,17 @@ export class CallRoom {
         }
         const req = Array.isArray(body.tracks) ? body.tracks.slice(0, 4) : [];
         const tracks = [];
+        const seenSlots = new Set();
         for (const t of req) {
           if (!t || !SLOTS[t.slot]) return json({ ok: false, error: "bad-slot" }, 400);
+          if (seenSlots.has(t.slot)) return json({ ok: false, error: "dup-slot" }, 400);
+          seenSlots.add(t.slot);
+          // mid باید رشته‌ی معتبر SDP باشد؛ مقدار گمشده/شیء به رشته‌ی جعلی تبدیل نمی‌شود.
+          if (typeof t.mid !== "string" || !/^[A-Za-z0-9_-]{1,8}$/.test(t.mid)) {
+            return json({ ok: false, error: "bad-mid" }, 400);
+          }
           // نام track را سرور می‌سازد؛ مرورگر نمی‌تواند نام دلخواه جا بزند.
-          tracks.push({ mid: String(t.mid).slice(0, 8), slot: t.slot, kind: SLOTS[t.slot],
+          tracks.push({ mid: t.mid, slot: t.slot, kind: SLOTS[t.slot],
                         trackName: att.id + "-" + t.slot });
         }
         if (!tracks.length) return json({ ok: false, error: "bad-publish" }, 400);
@@ -784,10 +794,15 @@ export class CallRoom {
         if (!att.sessionId || body.sessionId !== att.sessionId) {
           return json({ ok: false, error: "not-your-session" }, 403);
         }
-        const incoming = (Array.isArray(body.tracks) ? body.tracks : [])
-          .filter((t) => t && SLOTS[t.slot] && t.trackName === att.id + "-" + t.slot)
-          .map((t) => ({ trackName: t.trackName, kind: SLOTS[t.slot], slot: t.slot,
-                         mid: typeof t.mid === "string" ? t.mid.slice(0, 8) : null }));
+        const bySlot = new Map();
+        for (const t of (Array.isArray(body.tracks) ? body.tracks : [])) {
+          if (t && SLOTS[t.slot] && t.trackName === att.id + "-" + t.slot &&
+              typeof t.mid === "string" && /^[A-Za-z0-9_-]{1,8}$/.test(t.mid)) {
+            bySlot.set(t.slot, { trackName: t.trackName, kind: SLOTS[t.slot],
+                                 slot: t.slot, mid: t.mid });
+          }
+        }
+        const incoming = [...bySlot.values()];
         const merged = (att.tracks || []).filter(
           (t) => !incoming.some((x) => x.slot === t.slot)).concat(incoming).slice(0, 4);
         const mine = save({ tracks: merged });
@@ -813,8 +828,16 @@ export class CallRoom {
             (p.att.tracks || []).some((x) => x.trackName === t.trackName));
           if (!owner) return json({ ok: false, error: "track-not-in-room" }, 403);
         }
+        // اشتراک‌های کهنه (نفر رفته یا session عوض شده) هرس می‌شوند تا سقف
+        // اشتراک با رفت‌وآمد نفرات پر نشود و اشتراک زنده جا داشته باشد.
+        const liveKeys = new Set();
+        for (const p of this.peers()) {
+          if (p.att.id === att.id || !p.att.sessionId) continue;
+          for (const x of (p.att.tracks || [])) liveKeys.add(p.att.sessionId + "|" + x.trackName);
+        }
+        const subscribed = (Array.isArray(att.subscribed) ? att.subscribed : [])
+          .filter((k) => liveKeys.has(k));
         // اشتراک تکراری همان track در همان session دوباره روی SFU ساخته نمی‌شود.
-        const subscribed = Array.isArray(att.subscribed) ? att.subscribed.slice() : [];
         const seen = new Set(subscribed);
         const fresh = [];
         for (const t of req) {
@@ -1041,6 +1064,9 @@ export class CallRoom {
         ? { kty: "EC", crv: "P-256", x: msg.e2eePub.x, y: msg.e2eePub.y } : null;
       const pubKey = pub ? pub.x + "." + pub.y : null;
       const pubFp = pubKey ? await pubKeyFingerprint(pubKey) : null;
+      // «بدون رمزنگاری» را سرور از روی توانایی/کلید تعیین می‌کند، نه فقط ادعای
+      // کلاینت: ناتوان یا بی‌کلید صادقانه plain است، حتی اگر plain=false بفرستد.
+      const effectivePlain = !!msg.e2eePlain || !msg.e2eeCapable || !pub;
       const banned = await this.bannedSets();
       if ((pubKey && banned.pubs.has(pubKey)) || (att.src && banned.srcs.has(att.src))) {
         this.send(ws, { type: "banned" });
@@ -1065,7 +1091,7 @@ export class CallRoom {
         presentedHashEarly && resumeRecEarly && typeof resumeRecEarly === "object" &&
         resumeRecEarly.exp > Date.now() && typeof resumeRecEarly.hash === "string" &&
         timingSafeEqualHex(presentedHashEarly, resumeRecEarly.hash) &&
-        !!approvedPlainEarly[pubKey] === !!msg.e2eePlain);
+        !!approvedPlainEarly[pubKey] === effectivePlain);
       const isCreator = others.length === 0;
       // اتاق خالیِ منقضی: همه‌ی وضعیت قبلی دور ریخته می‌شود.
       const emptySince = await this.ctx.storage.get("emptySince");
@@ -1203,9 +1229,11 @@ export class CallRoom {
       const resumeOk = !!(pubKey && approvedPubs.includes(pubKey) && presentedHash &&
         resumeRec && typeof resumeRec === "object" && resumeRec.exp > now &&
         typeof resumeRec.hash === "string" && timingSafeEqualHex(presentedHash, resumeRec.hash) &&
-        !!approvedPlain[pubKey] === !!msg.e2eePlain);
+        !!approvedPlain[pubKey] === effectivePlain);
       if (needsApproval && !resumeOk) {
-        if (finalPending.length >= 8) {
+        if (finalPending.length >= MAX_PENDING ||
+            finalPending.filter((p) => att.src && p.att.src === att.src).length >=
+              MAX_PENDING_PER_SOURCE) {
           this.send(ws, { type: "full", max: settings.maxPeers });
           ws.close(1013, "queue full");
           return;
@@ -1213,7 +1241,7 @@ export class CallRoom {
         ws.serializeAttachment(Object.assign({}, att, {
           name, pending: true, joinedAt: now, deadline: now + 120000,
           e2eePub: pub, e2eeSig: null, e2eeFp: pubFp,
-          e2eePlain: !!msg.e2eePlain, e2eeCapable: !!msg.e2eeCapable,
+          e2eePlain: effectivePlain, e2eeCapable: !!msg.e2eeCapable,
         }));
         const hostEntry = this.peers().find((p) => p.att.host);
         this.send(ws, { type: "pending", e2ee: true,
@@ -1228,7 +1256,7 @@ export class CallRoom {
         e2eePub: pub,
         e2eeSig: null,
         e2eeFp: pubFp,
-        e2eePlain: !!msg.e2eePlain,
+        e2eePlain: effectivePlain,
         e2eeCapable: !!msg.e2eeCapable,
       });
       ws.serializeAttachment(mine);
@@ -1310,6 +1338,10 @@ export class CallRoom {
           /^[A-Za-z0-9_-]+$/.test(msg.enc.iv) && /^[A-Za-z0-9_-]+$/.test(msg.enc.ct)) {
         enc = { epoch: msg.enc.epoch >>> 0, iv: msg.enc.iv, ct: msg.enc.ct };
       }
+      // متن رمز فقط از عضو توانمندِ دارای کلید در اتاق رمزنگاری‌شده پذیرفته
+      // می‌شود؛ عضو plain یا اتاق باز نمی‌تواند متن رمز جعلی در تاریخچه بگذارد.
+      if (enc && (!roomSettingsNow.e2ee || att.e2eePlain ||
+                  !att.e2eeCapable || !att.e2eePub)) return;
       const text = enc ? "" : String(msg.text || "").slice(0, 500).trim();
       if (!enc && !text) return;
       if (roomSettingsNow.e2ee && !att.e2eePlain && !enc) {
@@ -1430,6 +1462,7 @@ export class CallRoom {
       }
       // ثبت نهایی بدون await بین بازبینی و serialize (قفل اتاق هم برقرار است).
       const approved = Object.assign({}, target.att, {
+        e2eePlain: !!target.att.e2eePlain || !target.att.e2eeCapable || !target.att.e2eePub,
         pending: false, token: crypto.randomUUID(),
         tokenExp: now + TOKEN_TTL_MS, joinedAt: now, lastAccrue: now, deadline: 0,
       });
@@ -1449,13 +1482,13 @@ export class CallRoom {
           typeof msg.ct !== "string" || msg.ct.length > 256 ||
           !/^[A-Za-z0-9_-]+$/.test(msg.iv) || !/^[A-Za-z0-9_-]+$/.test(msg.ct)) return;
       const epochSettings = await this.getSettings();
-      if (!epochSettings.e2ee || att.e2eePlain || !att.e2eeCapable) return;
+      if (!epochSettings.e2ee || att.e2eePlain || !att.e2eeCapable || !att.e2eePub) return;
       const times = this.rateOk(att, "epochTimes", 120, 60000);
       if (!times) return;
       ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
         { epochTimes: times }));
       const target = this.peers().find((p) => p.att.id === msg.to);
-      if (target && !target.att.e2eePlain && target.att.e2eeCapable) {
+      if (target && !target.att.e2eePlain && target.att.e2eeCapable && target.att.e2eePub) {
         this.send(target.ws, { type: "e2ee-epoch", from: att.id,
           epoch: msg.epoch >>> 0, seq: msg.seq, iv: msg.iv, ct: msg.ct });
       }
@@ -1487,8 +1520,10 @@ export class CallRoom {
         // عضوی که مرورگرش رمزنگاری ندارد یا کلید عمومی نداده، صادقانه
         // «بدون رمزنگاری» نشان می‌خورد؛ رسانه‌ی بقیه قفل می‌ماند.
         for (const peer of this.peers()) {
-          if (!peer.att.e2eePlain && (!peer.att.e2eeCapable || !peer.att.e2eePub)) {
-            peer.ws.serializeAttachment(Object.assign({}, peer.att, { e2eePlain: true }));
+          if (peer.att.e2eePlain || !peer.att.e2eeCapable || !peer.att.e2eePub) {
+            if (!peer.att.e2eePlain) {
+              peer.ws.serializeAttachment(Object.assign({}, peer.att, { e2eePlain: true }));
+            }
             this.broadcast({ type: "e2ee-plain", id: peer.att.id });
           }
         }
@@ -1506,16 +1541,16 @@ export class CallRoom {
           if (this.peers().length >= settings.maxPeers) break;
           if (pendingPeer.att.deadline && pendingPeer.att.deadline <= Date.now()) continue;
           const admitted = Object.assign({}, pendingPeer.att, {
+            e2eePlain: !!pendingPeer.att.e2eePlain ||
+              !pendingPeer.att.e2eeCapable || !pendingPeer.att.e2eePub,
             pending: false, token: crypto.randomUUID(),
             tokenExp: Date.now() + TOKEN_TTL_MS,
             joinedAt: Date.now(), lastAccrue: Date.now(), deadline: 0,
           });
           pendingPeer.ws.serializeAttachment(admitted);
-          let resumeToken = null;
-          if (settings.e2ee && admitted.e2eePub) {
-            resumeToken = await this.issueResumeToken(admitted.e2eePub, admitted.e2eePlain);
-          }
-          await this.sendWelcome(pendingPeer.ws, admitted, settings, resumeToken);
+          // ورود با عمومی‌شدن اتاق تأیید میزبان نیست و توکن بازگشت نمی‌گیرد؛
+          // اتاق دوباره خصوصی شود، این نفر هم دوباره تأیید می‌خواهد.
+          await this.sendWelcome(pendingPeer.ws, admitted, settings, null);
           this.broadcast({ type: "peer-joined", peer: this.publicPeer(admitted) }, admitted.id);
         }
         await this.notifyHostQueue();
@@ -4532,7 +4567,7 @@ async function addChat(msg, isHistory) {
   div.className = "msg" + (msg.from === myId ? " me" : "");
   var who = document.createElement("div"); who.className = "who";
   who.textContent = msg.from === myId ? t("you") : msg.name;
-  if (msg.plain || (!msg.enc && roomIsE2ee())) {
+  if (roomIsE2ee() && (msg.plain || !msg.enc)) {
     who.textContent += " · " + t("plainChatBadge");
   }
   var txt = document.createElement("div"); txt.className = "txt";
@@ -4683,7 +4718,7 @@ function renderApproveQueue(queue) {
   var first = queue[0];
   $("approveWho").textContent = t("approveWho", { name: first.name }) +
     (queue.length > 1 ? t("approveQueue", { n: queue.length }) : "");
-  $("approveSub").textContent = t(first.e2eePlain || !first.e2eeCapable
+  $("approveSub").textContent = t(first.e2eePlain || !first.e2eeCapable || !first.e2eePub
     ? "approveSubPlain" : "approveSub");
   card.hidden = false;
   document.body.classList.add("approve-open");
@@ -4881,7 +4916,7 @@ async function rotateEpoch() {
   peers.forEach(function (entry) { targets.push(entry); });
   for (var i = 0; i < targets.length; i++) {
     var entry = targets[i];
-    if (entry.e2eePlain || !entry.e2eePub) continue;
+    if (entry.e2eePlain || !entry.e2eeCapable || !entry.e2eePub) continue;
     try {
       if (!(await verifyPeerPub(entry))) continue; // کلید عمومی جعلی کلید دوره نمی‌گیرد
       var wrapped = await wrapKeyFor(entry, epochId, epochKey);
@@ -4917,7 +4952,7 @@ async function updateVerifyCode() {
   if (!roomIsE2ee() || plainMode || !e2eeIdentity) { el.textContent = ""; return; }
   var pubs = [e2eeIdentity.pubJwk.x + "." + e2eeIdentity.pubJwk.y];
   peers.forEach(function (entry) {
-    if (entry.e2eePub && !entry.e2eePlain) pubs.push(entry.e2eePub.x + "." + entry.e2eePub.y);
+    if (entry.e2eePub && entry.e2eeCapable && !entry.e2eePlain) pubs.push(entry.e2eePub.x + "." + entry.e2eePub.y);
   });
   pubs.sort();
   var digest = await crypto.subtle.digest("SHA-256", KhrasE2EE.utf8(pubs.join("|")));
@@ -4928,7 +4963,7 @@ async function updateVerifyCode() {
 function anyPlainMember() {
   if (plainMode) return true;
   var found = false;
-  peers.forEach(function (entry) { if (entry.e2eePlain) found = true; });
+  peers.forEach(function (entry) { if (entry.e2eePlain || !entry.e2eeCapable || !entry.e2eePub) found = true; });
   return found;
 }
 function onE2eeToggled(next) {

@@ -3,9 +3,10 @@
 ربات فقط لینک اتاق می‌سازد و در گروه می‌فرستد؛ خود تماس در مرورگر گوشی باز می‌شود
 (ربات نمی‌تواند وارد تماس خود تلگرام شود و دوربین/میکروفون داخل مینی‌اپ قابل اعتماد نیست).
 
-توجه: اتاقی که ربات می‌سازد به‌صورت پیش‌فرض رمزنگاری سرتاسری (E2EE) ندارد و
-خود ربات هم همین را در پیامش می‌گوید. اولین نفری که وارد اتاق شود میزبان می‌شود
-و تنظیمات اتاق، از جمله روشن‌کردن E2EE و رمز اتاق، دست اوست.
+اتاقی که ربات می‌سازد به‌صورت پیش‌فرض رمزنگاری سرتاسری (E2EE) دارد و خصوصی
+است (مهمان‌ها تأیید میزبان می‌خواهند) و خود ربات هم همین را در پیامش می‌گوید.
+اولین نفری که وارد اتاق شود میزبان می‌شود و تنظیمات اتاق، از جمله E2EE و رمز
+اتاق، دست اوست.
 
 ## راه‌اندازی
 
@@ -78,9 +79,10 @@ The bot only creates a room link and posts it in the group; the call itself open
 in the phone browser (a bot cannot join Telegram's own calls, and camera/mic
 inside a mini-app is unreliable).
 
-Note: a room the bot creates is **not** end-to-end encrypted by default, and the
-bot says so in its message. The first person to enter becomes host and controls
-the room settings, including turning E2EE on and setting a room password.
+Note: a room the bot creates **is** end-to-end encrypted and private by
+default (guests need host approval), and the bot says so in its message. The
+first person to enter becomes host and controls the room settings, including
+E2EE and setting a room password.
 
 ## Setup
 

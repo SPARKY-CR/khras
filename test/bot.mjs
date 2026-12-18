@@ -39,7 +39,7 @@ function check(name, fn) {
   catch (e) { console.error("FAIL " + name + ": " + e.message); process.exitCode = 1; }
 }
 
-// --- happy path + E2EE warning ---
+// --- happy path + E2EE default note ---
 sent.length = 0;
 let r = await post("/khras شب‌نشینی");
 check("khras sends one message with title, fresh link, reply id", () => {
@@ -50,8 +50,9 @@ check("khras sends one message with title, fresh link, reply id", () => {
   assert.match(url, /^https:\/\/example\.workers\.dev\/\?room=[A-Z2-9]{12}$/);
   assert.equal(sent[0].body.reply_to_message_id, 7);
 });
-check("message warns room is not E2EE by default, first joiner hosts", () => {
-  assert.ok(sent[0].body.text.includes("پیش‌فرض رمزنگاری سرتاسری (E2EE) ندارد"));
+check("message says room is E2EE private by default, first joiner hosts", () => {
+  assert.ok(sent[0].body.text.includes("پیش‌فرض رمزنگاری سرتاسری (E2EE) دارد"));
+  assert.ok(!sent[0].body.text.includes("E2EE) ندارد"));
   assert.ok(sent[0].body.text.includes("اولین نفری که وارد شود میزبان"));
 });
 
