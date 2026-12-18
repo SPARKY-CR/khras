@@ -34,7 +34,7 @@ const PUB_COORD_RE = /^[A-Za-z0-9_-]{43}$/; // مختصات P-256: ۳۲ بایت
 const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
 const REACTIONS = ["❤️", "👍", "👏", "😂", "🎉"];
 const SLOTS = { audio: "audio", video: "video", screen: "video" };
-const DEFAULT_SETTINGS = { locked: false, maxPeers: MAX_PEERS, chatOn: true, e2ee: false, publicRoom: false, hasPassword: false };
+const DEFAULT_SETTINGS = { locked: false, maxPeers: MAX_PEERS, chatOn: true, e2ee: true, publicRoom: false, hasPassword: false };
 
 // تنظیمات اتاق فقط از میزبان پذیرفته می‌شود؛ مقادیر همیشه امن‌سازی می‌شوند.
 function sanitizeSettings(raw, base) {
@@ -990,7 +990,7 @@ export class CallRoom {
     const att0 = ws.deserializeAttachment();
     if (att0 && this._closedHandled.has(att0.id)) return;
     const lockedTypes = ["join", "approve", "reject", "kick", "transfer-host",
-                         "settings", "lock", "set-password"];
+                         "settings", "lock", "set-password", "e2ee-epoch"];
     const knownTypes = lockedTypes.concat(["ping", "chat", "reaction", "hand",
       "state", "e2ee-epoch", "e2ee-plain"]);
     if (att0) {
@@ -1008,7 +1008,8 @@ export class CallRoom {
         // رد سریع بدون صف، جایی که از روی وضعیت سوکت معلوم است.
         if (msg.type !== "join" && att0.name === null) return;
         if (msg.type === "join" && att0.name !== null) return;
-        if (msg.type !== "join" && att0.name !== null && !att0.pending && !att0.host) {
+        if (msg.type !== "join" && msg.type !== "e2ee-epoch" &&
+            att0.name !== null && !att0.pending && !att0.host) {
           this.send(ws, { type: "forbidden" });
           return;
         }
@@ -1052,6 +1053,19 @@ export class CallRoom {
         ws.close(4003, "reject cooldown");
         return;
       }
+      // توکن بازگشت معتبر پیش از چک قفل سنجیده می‌شود: عضو تأییدشده‌ای که
+      // وسط تماس قطع شده، با همان توکن به اتاق قفل‌شده هم برمی‌گردد.
+      const approvedPubsEarly = (await this.ctx.storage.get("approvedPubs")) || [];
+      const approvedPlainEarly = (await this.ctx.storage.get("approvedPlain")) || {};
+      const resumeHashesEarly = (await this.ctx.storage.get("resumeHashes")) || {};
+      const presentedHashEarly = (typeof msg.resumeToken === "string" && msg.resumeToken)
+        ? await sha256Hex(msg.resumeToken.slice(0, 128)) : null;
+      const resumeRecEarly = pubKey ? resumeHashesEarly[pubKey] : null;
+      const resumeOkEarly = !!(pubKey && approvedPubsEarly.includes(pubKey) &&
+        presentedHashEarly && resumeRecEarly && typeof resumeRecEarly === "object" &&
+        resumeRecEarly.exp > Date.now() && typeof resumeRecEarly.hash === "string" &&
+        timingSafeEqualHex(presentedHashEarly, resumeRecEarly.hash) &&
+        !!approvedPlainEarly[pubKey] === !!msg.e2eePlain);
       const isCreator = others.length === 0;
       // اتاق خالیِ منقضی: همه‌ی وضعیت قبلی دور ریخته می‌شود.
       const emptySince = await this.ctx.storage.get("emptySince");
@@ -1074,7 +1088,7 @@ export class CallRoom {
         ws.close(1013, "room full");
         return;
       }
-      if (!freshCreator && settings.locked) {
+      if (!freshCreator && settings.locked && !resumeOkEarly) {
         this.send(ws, { type: "locked" });
         ws.close(1013, "room locked");
         return;
@@ -1151,7 +1165,7 @@ export class CallRoom {
           ws.close(1013, "room full");
           return;
         }
-        if (settings.locked) {
+        if (settings.locked && !resumeOkEarly) {
           this.send(ws, { type: "locked" });
           ws.close(1013, "room locked");
           return;
@@ -1170,7 +1184,7 @@ export class CallRoom {
           ws.close(1013, "room full");
           return;
         }
-        if (settings.locked) {
+        if (settings.locked && !resumeOkEarly) {
           this.send(ws, { type: "locked" });
           ws.close(1013, "room locked");
           return;
@@ -1464,14 +1478,48 @@ export class CallRoom {
       const patch = msg.type === "lock" ? { locked: !!msg.locked }
         : (isPlainObject(msg.settings) ? msg.settings : {});
       const before = await this.getSettings();
-      // رمزنگاری سرتاسری هنگام ساخته‌شدن اتاق قفل می‌شود و وسط تماس عوض نمی‌شود.
+      // میزبان رمزنگاری را وسط تماس هم می‌تواند روشن/خاموش کند؛ کلاینت‌ها با
+      // دیدن تغییر، اتصال رسانه را از نو می‌سازند تا قفل واقعاً اعمال شود.
       const settings = await this.saveSettings(
         sanitizeSettings(Object.assign({}, patch,
-          { e2ee: before.e2ee, hasPassword: before.hasPassword }), before));
+          { hasPassword: before.hasPassword }), before));
+      if (settings.e2ee && !before.e2ee) {
+        // عضوی که مرورگرش رمزنگاری ندارد یا کلید عمومی نداده، صادقانه
+        // «بدون رمزنگاری» نشان می‌خورد؛ رسانه‌ی بقیه قفل می‌ماند.
+        for (const peer of this.peers()) {
+          if (!peer.att.e2eePlain && (!peer.att.e2eeCapable || !peer.att.e2eePub)) {
+            peer.ws.serializeAttachment(Object.assign({}, peer.att, { e2eePlain: true }));
+            this.broadcast({ type: "e2ee-plain", id: peer.att.id });
+          }
+        }
+      }
       // عمومی به خصوصی: منتظرها صف می‌شوند و کلید دوره با پیام تنظیمات می‌چرخد
       // (چرخش را مرورگر میزبان با دیدن تغییر انجام می‌دهد).
       this.broadcast({ type: "room-settings", settings });
       this.broadcast({ type: "room-locked", locked: settings.locked });
+      // خصوصی به عمومی (یا خاموش‌شدن رمزنگاری): منتظرها دیگر تأیید نمی‌خواهند
+      // و در صف گیر نمی‌کنند؛ با رعایت ظرفیت و قفل وارد می‌شوند.
+      const neededApprovalBefore = before.e2ee && !before.publicRoom;
+      const needsApprovalNow = settings.e2ee && !settings.publicRoom;
+      if (neededApprovalBefore && !needsApprovalNow && !settings.locked) {
+        for (const pendingPeer of this.pendingList()) {
+          if (this.peers().length >= settings.maxPeers) break;
+          if (pendingPeer.att.deadline && pendingPeer.att.deadline <= Date.now()) continue;
+          const admitted = Object.assign({}, pendingPeer.att, {
+            pending: false, token: crypto.randomUUID(),
+            tokenExp: Date.now() + TOKEN_TTL_MS,
+            joinedAt: Date.now(), lastAccrue: Date.now(), deadline: 0,
+          });
+          pendingPeer.ws.serializeAttachment(admitted);
+          let resumeToken = null;
+          if (settings.e2ee && admitted.e2eePub) {
+            resumeToken = await this.issueResumeToken(admitted.e2eePub, admitted.e2eePlain);
+          }
+          await this.sendWelcome(pendingPeer.ws, admitted, settings, resumeToken);
+          this.broadcast({ type: "peer-joined", peer: this.publicPeer(admitted) }, admitted.id);
+        }
+        await this.notifyHostQueue();
+      }
       return;
     }
 
@@ -1500,20 +1548,32 @@ export class CallRoom {
       const target = this.peers().find((p) => p.att.id === msg.id) ||
                      this.pendingList().find((p) => p.att.id === msg.id);
       if (!target) return;
-      const wasPending = !!target.att.pending;
       const targetAtt = target.att;
-      // پیش از هر await: نفر از حاضرها حذف و توکنش باطل می‌شود تا پیام/API
-      // هم‌زمانش دیگر اثری نداشته باشد.
-      this._closedHandled.add(msg.id);
-      target.ws.serializeAttachment(Object.assign({}, targetAtt,
-        { token: null, tokenExp: 0 }));
-      const closePromise = this.closeSfuTracks(targetAtt);
-      if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
-      else await closePromise;
-      // اخراج یعنی لغو تأیید و ممنوعیت همان کلید/منبع تا پایان عمر اتاق؛
-      // بازگشت خودکار با کلید قبلی یا همان منبع ممکن نیست.
       const pubKey = targetAtt.e2eePub
         ? targetAtt.e2eePub.x + "." + targetAtt.e2eePub.y : null;
+      // تب/سوکت دوم با همان کلید عمومی هم اخراج می‌شود؛ نشانه کلید است،
+      // نه آی‌پی مشترک که عضو خانواده پشت همان اینترنت را هم بیرون بیندازد.
+      const sameKey = pubKey
+        ? this.peers().concat(this.pendingList()).filter((peer) =>
+            peer.att.e2eePub &&
+            peer.att.e2eePub.x + "." + peer.att.e2eePub.y === pubKey)
+        : [target];
+      const victims = sameKey.length ? sameKey : [target];
+      // پیش از هر await: همه از حاضرها حذف و توکنشان باطل می‌شود تا
+      // پیام/API هم‌زمانشان دیگر اثری نداشته باشد.
+      for (const victim of victims) {
+        this._closedHandled.add(victim.att.id);
+        victim.ws.serializeAttachment(Object.assign({}, victim.att,
+          { token: null, tokenExp: 0 }));
+      }
+      for (const victim of victims) {
+        const closePromise = this.closeSfuTracks(victim.att);
+        if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
+        else await closePromise;
+      }
+      // اخراج یعنی لغو تأیید و ممنوعیت همان کلید تا پایان عمر اتاق؛
+      // بازگشت خودکار با کلید قبلی ممکن نیست. منبع فقط وقتی کلیدی نیست
+      // ممنوع می‌شود، چون آی‌پی می‌تواند بین چند نفر مشترک باشد.
       if (pubKey) {
         const pubs = ((await this.ctx.storage.get("approvedPubs")) || [])
           .filter((k) => k !== pubKey);
@@ -1527,15 +1587,19 @@ export class CallRoom {
       }
       const banned = await this.bannedSets();
       if (pubKey) banned.pubs.add(pubKey);
-      if (targetAtt.src) banned.srcs.add(targetAtt.src);
+      else if (targetAtt.src) banned.srcs.add(targetAtt.src);
       await this.ctx.storage.put("banned", {
         pubs: [...banned.pubs].slice(-64), srcs: [...banned.srcs].slice(-64),
       });
-      this._leftBroadcast.add(msg.id);
-      this.send(target.ws, { type: "kicked" });
-      try { target.ws.close(4001, "kicked"); } catch (e) {}
-      if (wasPending) await this.notifyHostQueue();
-      else this.broadcast({ type: "peer-left", id: msg.id }, msg.id);
+      let anyPending = false;
+      for (const victim of victims) {
+        this._leftBroadcast.add(victim.att.id);
+        this.send(victim.ws, { type: "kicked" });
+        try { victim.ws.close(4001, "kicked"); } catch (e) {}
+        if (victim.att.pending) anyPending = true;
+        else this.broadcast({ type: "peer-left", id: victim.att.id }, victim.att.id);
+      }
+      if (anyPending) await this.notifyHostQueue();
       return;
     }
   }
@@ -2301,6 +2365,15 @@ const PAGE = `<!doctype html>
   #lobbyToggles button.active { border-color:var(--amber); color:var(--amber); background:rgba(58,36,3,.82); }
   #lobbyToggles button .st { font-size:12px; color:var(--mist); }
   #lobbyToggles button.active .st { color:var(--amber); }
+  #lobbyE2eeBtn { display:flex; align-items:center; justify-content:center; gap:9px;
+                  padding:13px; border-radius:999px; font-size:15px; font-weight:800;
+                  font-family:inherit; cursor:pointer; color:#ff8a7a;
+                  background:rgba(14,14,14,.86); border:1.5px solid rgba(255,138,122,.65);
+                  backdrop-filter:blur(6px); }
+  #lobbyE2eeBtn svg { width:19px; height:19px; flex:none; }
+  #lobbyE2eeBtn .st { font-size:12.5px; font-weight:800; }
+  #lobbyE2eeBtn.active { color:#7be495; border-color:rgba(123,228,149,.75);
+                         background:rgba(10,32,18,.86); }
   #joinBox #roomHint { text-align:center; margin:2px 0 0;
              display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
   #lobbySettingsBtn { display:inline-flex; align-items:center; gap:7px;
@@ -2529,7 +2602,9 @@ const PAGE = `<!doctype html>
   #e2eeBadge { position:fixed; z-index:21; top:calc(56px + env(safe-area-inset-top));
                inset-inline-start:16px; border-radius:999px; padding:5px 13px;
                font-size:12px; font-weight:800; background:rgba(10,10,10,.78);
-               border:1px solid rgba(255,255,255,.2); color:var(--mist); pointer-events:none; }
+               border:1px solid rgba(255,255,255,.2); color:var(--mist);
+               font-family:inherit; cursor:default; }
+  #e2eeBadge.hostToggle { cursor:pointer; pointer-events:auto; padding:8px 15px; }
   #e2eeBadge.on { color:#7be495; border-color:rgba(123,228,149,.6); }
   #e2eeBadge.plain { color:#ff8a7a; border-color:rgba(255,138,122,.65); }
   #e2eeBadge.wait { color:var(--amber); border-color:rgba(255,184,77,.6); }
@@ -2609,6 +2684,7 @@ const PAGE = `<!doctype html>
         <button type="button" id="lobbyMic"><span data-i18n="mic">میکروفون</span><span class="st" id="lobbyMicState"></span></button>
         <button type="button" id="lobbyCam"><span data-i18n="camera">دوربین</span><span class="st" id="lobbyCamState"></span></button>
       </div>
+      <button type="button" id="lobbyE2eeBtn" class="active" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="e2eeSetting">رمزنگاری سرتاسری</span><span class="st" id="lobbyE2eeState">روشن</span></button>
       <input id="name" data-i18n-ph="namePh" placeholder="اسمت" maxlength="24" autocomplete="name">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
       <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button></p>
@@ -2637,7 +2713,7 @@ const PAGE = `<!doctype html>
   <button type="button" data-emoji="🎉" aria-label="party">🎉</button>
   <button type="button" id="handBtn">✋ <span data-i18n="raiseHand">دست</span></button>
 </div></div>
-<div id="e2eeBadge" hidden></div>
+<button type="button" id="e2eeBadge" hidden aria-pressed="true"></button>
 <div id="usageBadge" hidden role="status"></div>
 <div id="waiting"><span data-i18n="waiting">منتظر بقیه‌ایم؛ لینک اتاق رو بفرست</span></div>
 <div id="toast" role="status"><span></span></div>
@@ -2829,6 +2905,9 @@ var STRINGS = {
     handUpMsg: "{name} دستش رو بلند کرد.", handDownMsg: "{name} دستش رو پایین آورد.",
     peerJoined: "{name} وارد شد.", peerLeft: "{name} رفت.",
     e2eeSetting: "رمزنگاری سرتاسری",
+    e2eeOnNow: "🔒 رمزنگاری سرتاسری روشن شد",
+    e2eeOffNow: "⚠️ رمزنگاری سرتاسری خاموش شد",
+    e2eeHostOnly: "فقط میزبان می‌تونه رمزنگاری رو عوض کنه",
     e2eeOnBadge: "🔒 رمزنگاری سرتاسری روشنه",
     e2eeOffBadge: "بدون رمزنگاری سرتاسری",
     e2eePlainBadge: "⚠️ بدون رمزنگاری سرتاسری",
@@ -2936,6 +3015,9 @@ var STRINGS = {
     handUpMsg: "{name} raised a hand.", handDownMsg: "{name} lowered their hand.",
     peerJoined: "{name} joined.", peerLeft: "{name} left.",
     e2eeSetting: "End-to-end encryption",
+    e2eeOnNow: "🔒 End-to-end encryption turned on",
+    e2eeOffNow: "⚠️ End-to-end encryption turned off",
+    e2eeHostOnly: "Only the host can change encryption",
     e2eeOnBadge: "🔒 End-to-end encrypted",
     e2eeOffBadge: "No end-to-end encryption",
     e2eePlainBadge: "⚠️ No end-to-end encryption",
@@ -3155,9 +3237,9 @@ function renderUsage() {
   badge.appendChild(hideBtn);
   badge.classList.toggle("warn", Number(u.percent) >= 85);
 }
-var presetSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: false, publicRoom: false, hasPassword: false };
+var presetSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: true, publicRoom: false, hasPassword: false };
 var lobbyPassword = "";
-var roomSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: false, publicRoom: false, hasPassword: false };
+var roomSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: true, publicRoom: false, hasPassword: false };
 var settingsMode = "lobby";
 var audioOnly = false, camWasOn = true, facing = "user", handUp = false;
 var lobbyMicOn = true, lobbyCamOn = true, micPublish = true, camPublish = true;
@@ -3737,7 +3819,7 @@ function applyRoomSettings(s) {
 }
 function currentSettings() {
   var s = settingsMode === "room" ? roomSettings : presetSettings;
-  return s || { locked: false, maxPeers: 8, chatOn: true, e2ee: false, publicRoom: false };
+  return s || { locked: false, maxPeers: 8, chatOn: true, e2ee: true, publicRoom: false };
 }
 function syncSettingsSheet() {
   var s = currentSettings();
@@ -3750,9 +3832,9 @@ function syncSettingsSheet() {
   $("maxVal").textContent = s.maxPeers;
   $("setE2eeBtn").classList.toggle("active", !!s.e2ee);
   $("setE2eeState").textContent = s.e2ee ? t("on") : t("off");
-  // وسط تماس عوض نمی‌شود؛ فقط سازنده‌ی اتاق در لابی انتخابش می‌کند.
-  $("setE2eeBtn").disabled = settingsMode === "room";
-  $("setE2eeBtn").style.opacity = settingsMode === "room" ? ".55" : "";
+  // میزبان وسط تماس هم می‌تواند عوضش کند؛ در لابی سازنده انتخاب می‌کند.
+  $("setE2eeBtn").disabled = settingsMode === "room" && !isHost;
+  $("setE2eeBtn").style.opacity = $("setE2eeBtn").disabled ? ".55" : "";
   $("roomTypeRow").style.display = s.e2ee ? "" : "none";
   $("typePrivate").textContent = t("typePrivate");
   $("typePublic").textContent = t("typePublic");
@@ -3773,7 +3855,9 @@ function changeSettings(patch) {
   s.maxPeers = Math.min(8, Math.max(2, s.maxPeers));
   if (settingsMode === "room") {
     if (!isHost) return;
+    var wasE2ee = roomSettings.e2ee;
     applyRoomSettings(s);
+    if (wasE2ee !== roomSettings.e2ee) onE2eeToggled(roomSettings.e2ee);
     if (ws && ws.readyState === 1) {
       ws.send(JSON.stringify({ type: "settings", settings: s }));
     }
@@ -4031,7 +4115,9 @@ function connectWs(isReconnect) {
     else if (msg.type === "room-settings") {
       var wasLocked = roomLocked;
       var wasPublic = roomSettings.publicRoom;
+      var wasE2ee2 = roomSettings.e2ee;
       applyRoomSettings(msg.settings);
+      if (wasE2ee2 !== roomSettings.e2ee) onE2eeToggled(roomSettings.e2ee);
       syncE2eeBadge();
       if (wasPublic !== roomSettings.publicRoom) scheduleRotate();
       if (roomLocked !== wasLocked) {
@@ -4089,6 +4175,7 @@ function connectWs(isReconnect) {
   };
 }
 function syncLobby() {
+  syncLobbyE2ee();
   $("lobbyMic").classList.toggle("active", lobbyMicOn);
   $("lobbyMicState").textContent = lobbyMicOn ? t("on") : t("off");
   $("lobbyCam").classList.toggle("active", lobbyCamOn);
@@ -4560,11 +4647,29 @@ $("setChatBtn").onclick = function () {
   changeSettings({ chatOn: !currentSettings().chatOn });
 };
 $("setE2eeBtn").onclick = function () {
-  if (settingsMode === "room") return; // وسط تماس عوض نمی‌شود
+  if (settingsMode === "room" && !isHost) return;
   var next = !currentSettings().e2ee;
   changeSettings({ e2ee: next });
+  syncE2eeBadge(); syncLobbyE2ee();
+};
+$("lobbyE2eeBtn").onclick = function () {
+  presetSettings.e2ee = !presetSettings.e2ee;
+  syncLobbyE2ee(); syncSettingsSheet(); syncE2eeBadge();
+};
+$("e2eeBadge").onclick = function () {
+  if (!document.body.classList.contains("incall")) return;
+  if (!isHost) { setStatus(t("e2eeHostOnly")); return; }
+  settingsMode = "room";
+  changeSettings({ e2ee: !roomSettings.e2ee });
   syncE2eeBadge();
 };
+function syncLobbyE2ee() {
+  var b = $("lobbyE2eeBtn");
+  if (!b || typeof presetSettings === "undefined" || !presetSettings) return;
+  b.classList.toggle("active", !!presetSettings.e2ee);
+  b.setAttribute("aria-pressed", presetSettings.e2ee ? "true" : "false");
+  $("lobbyE2eeState").textContent = presetSettings.e2ee ? t("on") : t("off");
+}
 var approveQueue = [];
 function renderApproveQueue(queue) {
   var had = approveQueue.length;
@@ -4826,11 +4931,33 @@ function anyPlainMember() {
   peers.forEach(function (entry) { if (entry.e2eePlain) found = true; });
   return found;
 }
+function onE2eeToggled(next) {
+  // تغییر وسط تماس: اتصال رسانه از نو ساخته می‌شود تا transform رمزنگاری
+  // واقعاً وصل/قطع شود؛ فقط نشان عوض نمی‌شود.
+  setStatus(t(next ? "e2eeOnNow" : "e2eeOffNow"));
+  if (next && !e2eeSupported) plainMode = true;
+  if (next && e2eeSupported && e2eeIdentity) plainMode = false;
+  epochReady = false;
+  epochStale = !!next && canEncrypt();
+  KhrasE2EE.setEpochStale(epochStale);
+  workerPost({ type: "stale", stale: epochStale });
+  syncE2eeBadge();
+  if (next) scheduleRotate(true);
+  if (joinedRoom && document.body.classList.contains("incall")) {
+    var current = Array.from(peers.values()).map(function (e) {
+      return { id: e.id, name: e.name, sessionId: e.sessionId, tracks: e.tracks };
+    });
+    peers.forEach(function (e) { e.subscribed.clear(); });
+    videoPublished = false;
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    beginSfu(current, false);
+  }
+}
 function syncE2eeBadge() {
   var badge = $("e2eeBadge");
   if (!badge) return;
   var inCall = document.body.classList.contains("incall");
-  var show = inCall || e2eeWanted();
+  var show = inCall; // در لابی دکمه‌ی بزرگ رمزنگاری جلوی چشم است
   badge.hidden = !show;
   if (!show) return;
   var text, cls;
@@ -4843,8 +4970,10 @@ function syncE2eeBadge() {
     cls = "on";
   }
   else { text = t("e2eeWaitBadge"); cls = "wait"; }
-  badge.textContent = text;
-  badge.className = cls;
+  badge.textContent = text + (isHost ? " ⇄" : "");
+  badge.className = cls + (isHost ? " hostToggle" : "");
+  badge.setAttribute("aria-pressed", roomIsE2ee() ? "true" : "false");
+  badge.title = isHost ? t("e2eeSetting") : t("e2eeHostOnly");
 }
 
 function attachTransform(kind, senderOrReceiver, opts) {

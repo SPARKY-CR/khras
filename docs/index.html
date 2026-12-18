@@ -86,9 +86,9 @@ svg.icn{width:24px;height:24px;color:var(--amber);stroke:var(--amber);fill:none;
 <noscript><section><div class="wrap"><div class="privacy">
   <h2>خراس (Khras)</h2>
   <p>اتاق تماس صوتی و تصویری گروهیِ متن‌باز روی Cloudflare — بدون حساب، بدون نصب اپ، فقط با یک لینک. تا ۸ نفر، فارسی و انگلیسی، لابی پیش‌نمایش، چت، اشتراک صفحه و ورود با لینک، کد یا کیو‌آر.</p>
-  <p>رمزنگاری سرتاسری (E2EE) اختیاری و پیش‌فرض خاموش است؛ میزبان روشنش می‌کند. وقتی خاموش است کلادفلر از نظر فنی به محتوای صدا، تصویر و چت دسترسی دارد. اولین واردشونده میزبان و صاحب تنظیمات است.</p>
+  <p>رمزنگاری سرتاسری (E2EE) پیش‌فرض روشن است؛ دکمه‌اش جلوی چشم در لابی است و میزبان وسط تماس هم عوضش می‌کند. وقتی خاموش است کلادفلر از نظر فنی به محتوای صدا، تصویر و چت دسترسی دارد. اولین واردشونده میزبان و صاحب تنظیمات است.</p>
   <p>هزینه: سهمیه‌ی رایگان SFU و TURN ماهی ۱۰۰۰ گیگابایت و مشترک کل حساب است؛ سقف مصرف داخلی خراس برآوردی است (حدود ۷۶۵ گیگابایت معادل) و تضمین قطعیِ صورتحساب صفر نیست — اگر برآورد دیر عمل کند یا مصرف دیگری سهمیه را خورده باشد، امکان هزینه هست.</p>
-  <p dir="ltr" lang="en">Khras is an open-source group audio/video call room on Cloudflare — no account, no app install, just a link. Up to 8 people, Persian and English, preview lobby, chat, screen sharing, join by link, code, or QR. End-to-end encryption is opt-in and off by default; with it off, Cloudflare technically has access to audio, video and chat content. The first person to enter is host. Cost: the free SFU+TURN allowance is 1,000 GB/month shared across the whole account; Khras's internal usage cap is an estimate (~765 GB equivalent), not a hard zero-bill guarantee.</p>
+  <p dir="ltr" lang="en">Khras is an open-source group audio/video call room on Cloudflare — no account, no app install, just a link. Up to 8 people, Persian and English, preview lobby, chat, screen sharing, join by link, code, or QR. End-to-end encryption is on by default; with it off, Cloudflare technically has access to audio, video and chat content. The first person to enter is host. Cost: the free SFU+TURN allowance is 1,000 GB/month shared across the whole account; Khras's internal usage cap is an estimate (~765 GB equivalent), not a hard zero-bill guarantee.</p>
   <p><a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/SPARKY-CR/khras">Deploy to Cloudflare</a>
   <a class="btn" href="https://github.com/SPARKY-CR/khras">GitHub</a></p>
   <p>برای دیدن فهرست کامل امکانات و تغییر زبان، جاوااسکریپت را روشن کنید. · Enable JavaScript for the full feature list and language switch.</p>
@@ -175,7 +175,7 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
   ["chat","چت و تاریخچه","چت داخل تماس با نشان پیام خوانده‌نشده؛ برگردی به اتاق، پیام‌های همان اتاق سر جایشان‌اند و با خالی شدن اتاق پاک می‌شوند."],
   ["screen","اشتراک صفحه","صفحه‌ات را با چیدمان برجسته برای همه به اشتراک بگذار."],
   ["hand","واکنش و دست","واکنش‌های شناور و دست بلند کردن، مثل تماس‌های حرفه‌ای."],
-  ["shield","رمزنگاری سرتاسری، اختیاری","پیش‌فرض خاموش است؛ میزبان می‌تواند در تنظیمات لابی E2EE و رمز اتاق را روشن کند. اتاق خصوصی تأیید میزبان می‌خواهد و اتاق عمومی با لینک یا کد مستقیم وارد می‌شود."],
+  ["shield","رمزنگاری سرتاسری، پیش‌فرض روشن","دکمه‌اش جلوی چشم در لابی است؛ میزبان وسط تماس هم از نشان اتاق عوضش می‌کند و رمز اتاق اختیاری است. اتاق خصوصی تأیید میزبان می‌خواهد و اتاق عمومی با لینک یا کد مستقیم وارد می‌شود."],
   ["lock","قفل و میزبانی","اولین واردشونده میزبان است: تنظیمات را می‌گذارد، اتاق را قفل می‌کند، عضو بیرون می‌کند و میزبانی را واگذار می‌کند."],
   ["qr","ورود با لینک، کد یا کیو‌آر","دعوت با کیو‌آر ساخته‌شده روی خود گوشی، لینک یا کد اتاق؛ کد را دستی هم می‌شود زد و هیچ سرویس بیرونی‌ای در کار نیست."],
   ["grid","چیدمان ۱ تا ۸ نفر","از تصویر شناور دونفره تا شبکه‌ی هشت‌نفره و حالت برجسته برای اشتراک صفحه؛ نام هر نفر زیر کاشی خودش."],
@@ -183,7 +183,7 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
   ["phone","نصب به‌صورت اپ","روی گوشی مثل یک اپ نصب می‌شود، بدون فروشگاه اپ."]
  ],
  priv:[
-  "<b>رمزنگاری سرتاسری اختیاری و پیش‌فرض خاموش است:</b> میزبان در تنظیمات لابی روشنش می‌کند؛ آن‌وقت صدا، تصویر و چت روی گوشی قفل می‌شوند، کلادفلر فقط بسته‌ی قفل‌شده جابه‌جا می‌کند و کلید با هر ورود و خروج می‌چرخد. اتاق خصوصی تأیید میزبان می‌خواهد، عمومی مستقیم وارد می‌شود و رمز اتاق هم اختیاری است.",
+  "<b>رمزنگاری سرتاسری پیش‌فرض روشن است:</b> دکمه‌اش جلوی چشم در لابی است و میزبان وسط تماس هم عوضش می‌کند؛ آن‌وقت صدا، تصویر و چت روی گوشی قفل می‌شوند، کلادفلر فقط بسته‌ی قفل‌شده جابه‌جا می‌کند و کلید با هر ورود و خروج می‌چرخد. اتاق خصوصی تأیید میزبان می‌خواهد، عمومی مستقیم وارد می‌شود و رمز اتاق هم اختیاری است.",
   "<b>متادیتا حتی با E2EE دیده می‌شود:</b> اسم‌ها، زمان ورود و خروج و IPها برای کلادفلر معلوم‌اند؛ محتوای صدا، تصویر و چت در اتاق رمزنگاری‌شده دیده نمی‌شود. وقتی E2EE خاموش است کلادفلر وسط مسیر است و از نظر فنی به رسانه دسترسی دارد.",
   "<b>عضو بدون رمزنگاری نشان دارد:</b> مرورگری که E2EE را پشتیبانی نکند فقط با انتخاب روشن خودش بدون رمزنگاری وارد می‌شود و نشان «بدون رمزنگاری سرتاسری» برای همه در اتاق دیده می‌شود؛ ورود بی‌صدای بدون قفل وجود ندارد.",
   "<b>اولین واردشونده میزبان و صاحب تنظیمات است:</b> اگر تنظیمات (E2EE، رمز، عمومی/خصوصی) را می‌خواهی دست خودت باشد، اول خودت وارد شو. در اتاق عمومی، کد اتاق مثل دعوت‌نامه است: هرکس کد یا لینک را داشته باشد مستقیم وارد می‌شود.",
@@ -217,7 +217,7 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
   ["chat","Chat with history","In-call chat with unread badges; rejoin and the room's messages are still there, cleared when the room empties."],
   ["screen","Screen sharing","Share your screen in a spotlight layout for everyone."],
   ["hand","Reactions & hand","Floating reactions and raise hand, like professional call apps."],
-  ["shield","End-to-end encryption, opt-in","Off by default; the host can turn on E2EE and a room password in the lobby settings. Private rooms need host approval, public rooms join directly by link or code."],
+  ["shield","End-to-end encryption, on by default","Prominent toggle in the lobby; the host can switch it mid-call from the room badge, and a room password is optional. Private rooms need host approval, public rooms join directly by link or code."],
   ["lock","Lock & hosting","The first person to enter is host: they set the options, lock the room, remove members, and can hand over hosting."],
   ["qr","Join by link, code, or QR","Invite by QR generated on the phone itself, link, or room code; the code can also be typed in by hand, and no external service is involved."],
   ["grid","Layouts for 1–8 people","From a two-person floating self-view to an eight-person grid and a spotlight layout for screen sharing; each name sits under its own tile."],
@@ -225,7 +225,7 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
   ["phone","Install as an app","Installs on the phone like an app, no app store needed."]
  ],
  priv:[
-  "<b>End-to-end encryption is opt-in and off by default:</b> the host turns it on in the lobby settings; then audio, video and chat are locked on the phone, Cloudflare only moves locked packets, and the key rotates on every join and leave. Private rooms need host approval, public rooms join directly, and a room password is optional.",
+  "<b>End-to-end encryption is on by default:</b> its toggle is prominent in the lobby and the host can switch it mid-call; then audio, video and chat are locked on the phone, Cloudflare only moves locked packets, and the key rotates on every join and leave. Private rooms need host approval, public rooms join directly, and a room password is optional.",
   "<b>Metadata is visible even with E2EE:</b> names, join/leave times and IPs are visible to Cloudflare; audio, video and chat content is not, in an encrypted room. With E2EE off, Cloudflare is in the middle and technically has access to the media.",
   "<b>Unencrypted members carry a badge:</b> a browser without E2EE support joins unencrypted only by its own explicit choice, and the \u201cno end-to-end encryption\u201d badge is visible to everyone in the room; there is no silent unencrypted path.",
   "<b>The first person to enter is host and owns the settings:</b> if you want the settings (E2EE, password, public/private) in your own hands, enter first. In a public room the room code is an invite: anyone with the code or link joins directly.",

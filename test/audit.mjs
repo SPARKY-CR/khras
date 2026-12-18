@@ -75,7 +75,13 @@ function addSocket(h, srcHash = "src-" + (++sockSeq)) {
   return ws;
 }
 const send = (room, ws, msg) => room.webSocketMessage(ws, JSON.stringify(msg));
-const join = (room, ws, msg = {}) => send(room, ws, Object.assign({ type: "join", name: "مهمان" }, msg));
+// پیش‌فرض محصول رمزنگاری روشن است؛ تست‌های قدیمی که اتاق باز می‌خواهند
+// صریح خاموشش می‌کنند تا قصدشان روشن بماند. تست پیش‌فرض جدا پایین هست.
+const join = (room, ws, msg = {}) => {
+  const m = Object.assign({ type: "join", name: "مهمان" }, msg);
+  m.settings = Object.assign({ e2ee: false }, m.settings || {});
+  return send(room, ws, m);
+};
 const got = (ws, type) => ws.inbox.filter((m) => m.type === type);
 const pub = (x) => {
   const coord = (v) => (v + "A".repeat(43)).slice(0, 43);
@@ -193,7 +199,8 @@ const pubKeyOf = (x) => pub(x).x + "." + pub(x).y;
   check("kicked pub banned even with old token", got(bannedPub, "banned").length === 1);
   const bannedSrc = addSocket(h, "guest-src-2");
   await join(h.room, bannedSrc, { e2eePub: pub("newx"), e2eeCapable: true });
-  check("kicked source banned for room lifetime", got(bannedSrc, "banned").length === 1);
+  check("shared source not banned when pubkey exists (family IP)",
+    got(bannedSrc, "banned").length === 0 && got(bannedSrc, "pending").length === 1);
 }
 // تأیید: ظرفیت و مهلت و سقف مصرف
 {
@@ -660,7 +667,8 @@ check("client stores resume token per room in sessionStorage",
     got(g3, "kicked").length === 1 && h.room.pendingList().length === 0);
   const g4 = addSocket(h, "cd-other");
   await join(h.room, g4, { e2eePub: pub("cdg4"), e2eeCapable: true });
-  check("kicked pending source banned", got(g4, "banned").length === 1);
+  check("kicked pending pub banned, shared source free",
+    got(g4, "banned").length === 0 && got(g4, "pending").length === 1);
 }
 {
   // (7) تغییر وضعیت بدون‌رمزنگاری در بازگشت، تأیید تازه می‌خواهد
@@ -806,6 +814,116 @@ check("landscape labels, usage hide 40, pip clamp reserve",
 check("language switch refreshes dynamic labels + bidi plaintext",
   src.includes("renderPeople();") && src.includes("unicode-bidi:plaintext"));
 
+
+// (14) رمزنگاری پیش‌فرض روشن + کلید جلوی چشم + تغییر وسط تماس توسط میزبان
+{
+  const h = makeRoom();
+  const host = addSocket(h, "def-host");
+  // بدون هیچ تنظیمی: اتاق تازه باید رمزنگاری روشن و خصوصی باشد
+  await send(h.room, host, { type: "join", name: "میزبان",
+    e2eePub: pub("defhx"), e2eeCapable: true });
+  const welcome = got(host, "welcome")[0];
+  check("new room e2ee on by default", !!welcome && welcome.settings.e2ee === true);
+  const guest = addSocket(h, "def-guest");
+  await send(h.room, guest, { type: "join", name: "مهمان",
+    e2eePub: pub("defgx"), e2eeCapable: true });
+  check("default room guest waits for host approval", got(guest, "pending").length === 1);
+  // غیرمیزبان نمی‌تواند رمزنگاری را عوض کند
+  await send(h.room, guest, { type: "settings", settings: { e2ee: false } });
+  check("pending guest cannot toggle e2ee", got(host, "room-settings").length === 0);
+  // میزبان وسط تماس خاموش می‌کند
+  await send(h.room, host, { type: "settings", settings: { e2ee: false } });
+  const rs = got(host, "room-settings");
+  check("host toggles e2ee off mid-call",
+    rs.length >= 1 && rs[rs.length - 1].settings.e2ee === false);
+  // و دوباره روشن؛ عضو ناتوان صادقانه plain نشان می‌خورد
+  const weak = addSocket(h, "def-weak");
+  await join(h.room, weak, { name: "ضعیف", e2eeCapable: false });
+  check("weak member joined plain room", got(weak, "welcome").length === 1);
+  await send(h.room, host, { type: "settings", settings: { e2ee: true } });
+  const rs2 = got(host, "room-settings");
+  check("host toggles e2ee on mid-call",
+    rs2[rs2.length - 1].settings.e2ee === true);
+  check("incapable member marked plain on turn-on",
+    weak.att.e2eePlain === true &&
+    got(host, "e2ee-plain").some((m) => m.id === weak.att.id));
+  check("lobby e2ee toggle prominent + default on (source)",
+    src.includes('id="lobbyE2eeBtn"') &&
+    src.includes("presetSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: true") &&
+    src.includes('id="e2eeBadge"') && src.includes("hostToggle") &&
+    src.includes("function onE2eeToggled") &&
+    src.includes("typeof presetSettings === \"undefined\""));
+}
+
+// (15) چهار باگ حمله‌ی خودکار
+{
+  // اخراج با تب دوم: هر دو سوکت با یک کلید عمومی بسته می‌شوند
+  const h = makeRoom();
+  const host = addSocket(h, "atk-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: true },
+    e2eePub: pub("atkhx"), e2eeCapable: true });
+  const tab1 = addSocket(h, "atk-src");
+  await join(h.room, tab1, { name: "مهمان", e2eePub: pub("atkgx"), e2eeCapable: true });
+  const tab2 = addSocket(h, "atk-src");
+  await join(h.room, tab2, { name: "مهمان", e2eePub: pub("atkgx"), e2eeCapable: true });
+  check("second tab joined", got(tab2, "welcome").length === 1);
+  await send(h.room, host, { type: "kick", id: tab1.att.id });
+  check("kick closes second socket with same pubkey",
+    got(tab1, "kicked").length === 1 && got(tab2, "kicked").length === 1 &&
+    tab2.closed === 4001 && !h.room.peers().some((peer) => peer.att.id === tab2.att.id));
+  await send(h.room, tab2, { type: "chat", text: "هنوز اینجام" });
+  check("kicked second socket cannot chat",
+    got(host, "chat").filter((m) => m.from === tab2.att.id).length === 0);
+}
+{
+  // سیل پیام کلید هم‌زمان: سقف ۱۲۰ در دقیقه دور زده نمی‌شود
+  const h = makeRoom();
+  const host = addSocket(h, "flood-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: true },
+    e2eePub: pub("flhx"), e2eeCapable: true });
+  const guest = addSocket(h, "flood-guest");
+  await join(h.room, guest, { name: "مهمان", e2eePub: pub("flgx"), e2eeCapable: true });
+  await Promise.all(Array.from({ length: 200 }, (_, i) =>
+    send(h.room, host, { type: "e2ee-epoch", to: guest.att.id, epoch: 1, seq: i + 1,
+      iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" })));
+  check("concurrent epoch flood capped at 120",
+    got(guest, "e2ee-epoch").length === 120);
+}
+{
+  // عضو تأییدشده با توکن بازگشت به اتاق قفل‌شده برمی‌گردد
+  const h = makeRoom();
+  const host = addSocket(h, "lock-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: false },
+    e2eePub: pub("lkhx"), e2eeCapable: true });
+  const guest = addSocket(h, "lock-guest");
+  await join(h.room, guest, { name: "مهمان", e2eePub: pub("lkgx"), e2eeCapable: true });
+  await send(h.room, host, { type: "approve", id: guest.att.id });
+  const token = got(guest, "welcome")[0].resumeToken;
+  await h.room.webSocketClose(guest);
+  await send(h.room, host, { type: "lock", locked: true });
+  const back = addSocket(h, "lock-guest-2");
+  await join(h.room, back, { name: "مهمان", e2eePub: pub("lkgx"),
+    e2eeCapable: true, resumeToken: token });
+  check("approved member rejoins locked room with resume token",
+    got(back, "welcome").length === 1 && got(back, "locked").length === 0);
+  const stranger = addSocket(h, "lock-stranger");
+  await join(h.room, stranger, { name: "غریبه", e2eePub: pub("lksx"), e2eeCapable: true });
+  check("stranger still blocked by locked room", got(stranger, "locked").length === 1);
+}
+{
+  // خصوصی به عمومی: مهمان منتظر در صف گیر نمی‌کند
+  const h = makeRoom();
+  const host = addSocket(h, "pub-host");
+  await join(h.room, host, { name: "میزبان", settings: { e2ee: true, publicRoom: false },
+    e2eePub: pub("pbhx"), e2eeCapable: true });
+  const guest = addSocket(h, "pub-guest");
+  await join(h.room, guest, { name: "مهمان", e2eePub: pub("pbgx"), e2eeCapable: true });
+  check("guest pending in private room", got(guest, "pending").length === 1);
+  await send(h.room, host, { type: "settings", settings: { publicRoom: true } });
+  check("pending guest admitted when room goes public",
+    got(guest, "welcome").length === 1 && h.room.pendingList().length === 0 &&
+    h.room.peers().some((peer) => peer.att.id === guest.att.id));
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
