@@ -2643,10 +2643,14 @@ const PAGE = `<!doctype html>
              background:rgba(10,10,10,.78); border:1px solid rgba(255,255,255,.16);
              border-radius:999px; padding:8px 16px; color:var(--mist);
              font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; min-height:44px; }
+  #typePrivate, #typePublic { display:inline-flex; align-items:center; gap:6px; }
+  #typePrivate svg, #typePublic svg { width:15px; height:15px; flex:none; }
   #roomHint .chip { display:inline-flex; align-items:center; gap:8px; background:rgba(10,10,10,.78);
              border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:8px 16px;
              color:var(--mist); font-size:13px; font-family:inherit; cursor:pointer; min-height:44px; }
   #roomHint .chip.copied { border-color:var(--amber); color:var(--amber); }
+  #roomHint .chip .copyIcon { display:inline-flex; color:var(--amber); }
+  #roomHint .chip .copyIcon svg { width:15px; height:15px; }
   #roomHint .chip b { color:var(--amber); letter-spacing:2px; font-size:14px;
              font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; direction:ltr; }
   #joinByCode { display:flex; gap:9px; }
@@ -2754,19 +2758,33 @@ const PAGE = `<!doctype html>
   @keyframes flyUp { 0%{transform:translate(-50%,0) scale(.6);opacity:0}
                      15%{opacity:1} 100%{transform:translate(-50%,-46vh) scale(1.25);opacity:0} }
   #waiting { position:fixed; z-index:14; inset-inline:0; bottom:calc(156px + env(safe-area-inset-bottom));
-              display:none; justify-content:center; pointer-events:none; }
-  #waiting span { background:rgba(10,10,10,.78); border:1px solid #2a2a2a; border-radius:999px;
+              display:none; flex-direction:column; align-items:center; gap:10px; pointer-events:none; }
+  #waiting > span { background:rgba(10,10,10,.78); border:1px solid #2a2a2a; border-radius:999px;
               padding:9px 18px; font-size:13.5px; color:#e8e8e8; }
+  /* تنها در اتاق: دعوت باید جلوی چشم باشد، نه ته منوی «بیشتر»؛
+     با آمدن اولین نفر کل #waiting (و این دکمه) پنهان می‌شود */
+  #inviteBtn { pointer-events:auto; display:inline-flex; align-items:center; gap:9px;
+              min-height:50px; padding:13px 26px; border-radius:999px; cursor:pointer;
+              background:var(--amber); color:var(--amber-ink); border:1px solid var(--amber);
+              font-family:inherit; font-size:16px; font-weight:800;
+              box-shadow:0 10px 30px rgba(0,0,0,.55); }
+  #inviteBtn svg { width:20px; height:20px; flex:none; }
+  /* toast سمت شروع صفحه می‌نشیند و پهنایش محدود است تا ستون PiP
+     (سمت پایان: تصویر + اسم + دکمه‌ی چرخش زیرش) هیچ‌وقت زیرش نرود */
   #toast { position:fixed; z-index:60; inset-inline:0; bottom:calc(172px + env(safe-area-inset-bottom));
-              display:flex; justify-content:center; pointer-events:none; padding:0 18px;
+              display:flex; justify-content:flex-start; pointer-events:none; padding:0 18px;
               opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; }
   #toast.show { opacity:1; transform:none; }
+  /* تنها در اتاق PiP نیست؛ toast بالای قرص انتظار و دکمه‌ی دعوت، وسط صفحه */
+  body.alone #toast { bottom:calc(264px + env(safe-area-inset-bottom)); justify-content:center; }
+  body.alone #toast span { max-width:min(520px, calc(100vw - 36px)); }
   body.approve-open #toast { bottom:calc(286px + env(safe-area-inset-bottom)); }
-  body:has(.sheetWrap:not([hidden])) #toast { bottom:auto;
+  body:has(.sheetWrap:not([hidden])) #toast { bottom:auto; justify-content:center;
               top:calc(74px + env(safe-area-inset-top)); }
+  body:has(.sheetWrap:not([hidden])) #toast span { max-width:min(520px, calc(100vw - 36px)); }
   #toast span { background:rgba(16,16,16,.92); border:1px solid #333; border-radius:16px;
               padding:11px 18px; font-size:13.5px; line-height:1.8; text-align:center;
-              max-width:min(520px, calc(100vw - 124px)); box-shadow:0 10px 32px rgba(0,0,0,.6); }
+              max-width:min(420px, calc(100vw - 196px)); box-shadow:0 10px 32px rgba(0,0,0,.6); }
   #controls { display:none; position:fixed; z-index:25; inset-inline:0;
               bottom:calc(16px + env(safe-area-inset-bottom)); margin:0 auto;
               gap:6px; justify-content:center; align-items:center;
@@ -2931,6 +2949,8 @@ const PAGE = `<!doctype html>
     .tile.last-row .label { bottom:calc(88px + env(safe-area-inset-bottom)); }
     .tile.last-row.local:not(.pip) .label { bottom:calc(82px + env(safe-area-inset-bottom)); }
     #grid.spotlight .tile:not(.spot) .label { bottom:6px; }
+    #waiting { flex-direction:row; bottom:calc(116px + env(safe-area-inset-bottom)); }
+    body.alone #toast { bottom:calc(180px + env(safe-area-inset-bottom)); }
   }
 </style>
 </head>
@@ -2953,7 +2973,7 @@ const PAGE = `<!doctype html>
         <button type="button" id="lobbyCam"><span data-i18n="camera">دوربین</span><span class="st" id="lobbyCamState"></span></button>
       </div>
       <button type="button" id="lobbyE2eeBtn" class="active" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="e2eeSetting">رمزنگاری سرتاسری</span><span class="st" id="lobbyE2eeState">روشن</span></button>
-      <input id="name" data-i18n-ph="namePh" placeholder="اسمت" maxlength="24" autocomplete="name">
+      <input id="name" data-i18n-ph="namePh" placeholder="اسمت (اختیاری)" maxlength="24" autocomplete="name" enterkeyhint="go">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
       <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button></p>
       <div id="joinByCode">
@@ -2983,7 +3003,7 @@ const PAGE = `<!doctype html>
 </div></div>
 <button type="button" id="e2eeBadge" hidden aria-pressed="true"></button>
 <div id="usageBadge" hidden role="status"></div>
-<div id="waiting"><span data-i18n="waiting">منتظر بقیه‌ایم؛ لینک اتاق رو بفرست</span></div>
+<div id="waiting"><span data-i18n="waiting">منتظر بقیه‌ایم؛ لینک اتاق رو بفرست</span><button type="button" id="inviteBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg><span data-i18n="inviteFriends">دعوت از دوستان</span></button></div>
 <div id="toast" role="status"><span></span></div>
 <div id="shareSheet" class="sheetWrap" hidden>
   <div class="backdrop" id="shareBackdrop"></div>
@@ -3116,7 +3136,7 @@ var $ = function (id) { return document.getElementById(id); };
 var STRINGS = {
   fa: {
     title: "خراس — اتاق تماس گروهی", appName: "خراس", tagline: "اتاق تماس گروهی خودمون",
-        namePh: "اسمت", joinBtn: "ورود به تماس", guest: "مهمان", you: "تو",
+        namePh: "اسمت (اختیاری)", joinBtn: "ورود به تماس", guest: "مهمان", you: "تو",
     roomCode: "کد اتاق", copyCode: "کپی کد اتاق", copied: "کپی شد",
     joinByCode: "ورود با کد", codePh: "کد اتاق یا لینک دعوت",
     codeInvalid: "این کد درست نیست؛ کد اتاق رو کامل وارد کن یا لینک دعوت رو بچسبون.",
@@ -3127,7 +3147,7 @@ var STRINGS = {
     chat: "چت", reactions: "واکنش", more: "بیشتر", raiseHand: "دست",
     chatEmpty: "هنوز پیامی نیست؛ اولین پیام رو تو بفرست.", chatPh: "پیامت رو بنویس…", send: "بفرست",
     chatRate: "خیلی تند پیام می‌فرستی؛ یه کم صبر کن.",
-    waiting: "منتظر بقیه‌ایم؛ لینک اتاق رو بفرست",
+    waiting: "منتظر بقیه‌ایم؛ لینک اتاق رو بفرست", inviteFriends: "دعوت از دوستان",
     inCall: "{n} نفر در تماس", waitingShort: "منتظر بقیه‌ایم؛ لینک رو بفرست",
     connFailed: "اتصال به مرکز تماس برقرار نشد؛ اینترنت رو چک کن و صفحه رو تازه کن.",
     reconnecting: "اتصال قطع شد؛ دارم دوباره وصل می‌شم…", reconnected: "دوباره وصل شدی.",
@@ -3207,7 +3227,7 @@ var STRINGS = {
     rejectedMsg: "میزبان ورودت رو تأیید نکرد.",
     approvalTimeout: "میزبان جواب نداد؛ دوباره تلاش کن.",
     joinRequestToast: "درخواست ورود تازه داری.",
-    roomType: "نوع اتاق", typePrivate: "🔒 خصوصی", typePublic: "🔓 عمومی",
+    roomType: "نوع اتاق", typePrivate: "خصوصی", typePublic: "عمومی",
     typePrivateHint: "خصوصی: هر تازه‌وارد تأیید میزبان می‌خواهد.",
     typePublicHint: "عمومی: هرکس لینک یا کد را داشته باشد مستقیم وارد می‌شود؛ رمزنگاری همچنان روشن است.",
     e2eePublicBadge: "🔓 عمومی · رمزنگاری سرتاسری روشنه",
@@ -3231,7 +3251,7 @@ var STRINGS = {
   },
   en: {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
-        namePh: "Your name", joinBtn: "Join call", guest: "Guest", you: "you",
+        namePh: "Your name (optional)", joinBtn: "Join call", guest: "Guest", you: "you",
     roomCode: "Room code", copyCode: "Copy room code", copied: "Copied",
     joinByCode: "Join by code", codePh: "Room code or invite link",
     codeInvalid: "That code is not valid; enter the full room code or paste the invite link.",
@@ -3242,7 +3262,7 @@ var STRINGS = {
     chat: "Chat", reactions: "Reactions", more: "More", raiseHand: "Hand",
     chatEmpty: "No messages yet — send the first one.", chatPh: "Type a message…", send: "Send",
     chatRate: "You are sending too fast; wait a moment.",
-    waiting: "Waiting for the others — send them the room link",
+    waiting: "Waiting for the others — send them the room link", inviteFriends: "Invite friends",
     inCall: "{n} people in the call", waitingShort: "Waiting for the others — send the link",
     connFailed: "Could not connect to the call center; check your internet and refresh the page.",
     reconnecting: "Connection lost; reconnecting…", reconnected: "You are reconnected.",
@@ -3322,7 +3342,7 @@ var STRINGS = {
     rejectedMsg: "The host did not approve your entry.",
     approvalTimeout: "The host did not answer; try again.",
     joinRequestToast: "You have a new join request.",
-    roomType: "Room type", typePrivate: "🔒 Private", typePublic: "🔓 Public",
+    roomType: "Room type", typePrivate: "Private", typePublic: "Public",
     typePrivateHint: "Private: every newcomer needs host approval.",
     typePublicHint: "Public: anyone with the link or code joins directly; encryption stays on.",
     e2eePublicBadge: "🔓 Public · End-to-end encrypted",
@@ -3360,10 +3380,17 @@ function renderRoomChip(copied) {
   var chip = $("roomChip");
   if (!chip) return;
   chip.setAttribute("aria-label", t("copyCode"));
+  chip.title = t("copyCode");
   chip.classList.toggle("copied", !!copied);
   chip.textContent = "";
   chip.appendChild(document.createTextNode(copied ? t("copied") : t("roomCode") + " "));
-  if (!copied) { var b = document.createElement("b"); b.textContent = room; chip.appendChild(b); }
+  if (!copied) {
+    var b = document.createElement("b"); b.textContent = room; chip.appendChild(b);
+    // آیکن کپی دیده شود تا معلوم باشد با یک لمس کد کپی می‌شود
+    var ic = document.createElement("span"); ic.className = "copyIcon"; ic.setAttribute("aria-hidden", "true");
+    ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    chip.appendChild(ic);
+  }
 }
 var passwordHintKey = "passwordHint", e2eeWarnReasonKey = null, codeErrorKey = null;
 // چت و برچسب‌های ساخته‌شده وسط تماس با تعویض زبان دوباره رندر می‌شوند؛
@@ -3510,6 +3537,9 @@ function cleanName(raw) {
 function syncAvatar() { var n = cleanName($("name").value);
   $("previewAvatar").textContent = n ? n[0] : (lang === "en" ? "?" : "؟"); }
 $("name").addEventListener("input", syncAvatar);
+$("name").addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("joinBtn").click(); }
+});
 syncAvatar();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(function () {});
@@ -3704,8 +3734,9 @@ function layout() {
     if (swap) { applyPipSize(entry.tile); clampPip(entry.tile); } else clearPipPos(entry.tile);
   });
   if (localTile && localTile.classList.contains("pip")) { applyPipSize(localTile); clampPip(localTile); }
-  $("waiting").style.display =
-    (remotes === 0 && document.body.classList.contains("incall")) ? "flex" : "none";
+  var aloneNow = remotes === 0 && document.body.classList.contains("incall");
+  $("waiting").style.display = aloneNow ? "flex" : "none";
+  document.body.classList.toggle("alone", aloneNow);
   if (localTile) syncButtons();
   var tiles = Array.prototype.slice.call(grid.querySelectorAll(
     ".tile:not(.pip):not(.pip-remote):not(.spot)"));
@@ -4178,8 +4209,14 @@ function syncSettingsSheet() {
   $("setE2eeBtn").disabled = settingsMode === "room" && !isHost;
   $("setE2eeBtn").style.opacity = $("setE2eeBtn").disabled ? ".55" : "";
   $("roomTypeRow").style.display = s.e2ee ? "" : "none";
-  $("typePrivate").textContent = t("typePrivate");
-  $("typePublic").textContent = t("typePublic");
+  // آیکن‌ها SVG‌اند نه ایموجی: قفل بازِ ایموجی در اندازه‌ی کوچک بسته دیده می‌شد.
+  // خصوصی = حلقه بسته، عمومی = حلقه آشکارا باز و جدا از بدنه.
+  var lockSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  var openLockSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.2"/></svg>';
+  $("typePrivate").innerHTML = lockSvg + "<span></span>";
+  $("typePrivate").querySelector("span").textContent = t("typePrivate");
+  $("typePublic").innerHTML = openLockSvg + "<span></span>";
+  $("typePublic").querySelector("span").textContent = t("typePublic");
   $("typePrivate").style.background = s.publicRoom ? "#232323" : "var(--amber)";
   $("typePrivate").style.color = s.publicRoom ? "var(--amber)" : "var(--amber-ink)";
   $("typePublic").style.background = s.publicRoom ? "var(--amber)" : "#232323";
@@ -5873,6 +5910,7 @@ $("nativeShareBtn").onclick = async function () {
   try { await navigator.share({ title: t("appName"), url: location.href }); } catch (e) {}
 };
 $("shareBtn").onclick = openShare;
+$("inviteBtn").onclick = openShare;
 $("leaveBtn").onclick = function () { leaving = true; location.reload(); };
 </script>
 </body>

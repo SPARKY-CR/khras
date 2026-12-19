@@ -1257,5 +1257,39 @@ check("chat dedup by id client-side",
     && src.includes("#reactBar button") && src.includes("min-width:44px; min-height:44px"));
 }
 
+// (ux small wins) اسم اختیاری، دعوت هنگام تنهایی، جای toast، آیکن کپی، قفل باز/بسته
+check("name placeholder optional fa/en + enterkeyhint + autocomplete",
+  src.includes('namePh: "اسمت (اختیاری)"') &&
+  src.includes('namePh: "Your name (optional)"') &&
+  src.includes('placeholder="اسمت (اختیاری)"') &&
+  src.includes('autocomplete="name" enterkeyhint="go"'));
+check("Enter in name field joins via guarded join button",
+  src.includes('$("name").addEventListener("keydown"') &&
+  src.includes('e.key === "Enter" && !e.isComposing') &&
+  src.includes('$("joinBtn").click()'));
+check("alone invite button opens share sheet, hidden with waiting pill",
+  src.includes('id="inviteBtn"') &&
+  src.includes('inviteFriends: "دعوت از دوستان"') &&
+  src.includes('inviteFriends: "Invite friends"') &&
+  src.includes('$("inviteBtn").onclick = openShare;') &&
+  src.includes('var aloneNow = remotes === 0') &&
+  src.includes('$("waiting").style.display = aloneNow ? "flex" : "none";'));
+check("toast leaves PiP column free, alone toast above invite",
+  src.includes("justify-content:flex-start") &&
+  src.includes("max-width:min(420px, calc(100vw - 196px))") &&
+  src.includes("body.alone #toast { bottom:calc(264px") &&
+  src.includes('document.body.classList.toggle("alone", aloneNow);'));
+check("room code chip copy icon + title/aria-label",
+  src.includes('chip.title = t("copyCode");') &&
+  src.includes('chip.setAttribute("aria-label", t("copyCode"));') &&
+  src.includes('ic.className = "copyIcon"') &&
+  src.includes("#roomHint .chip .copyIcon svg"));
+check("public open lock vs private closed lock svg, no lock emoji",
+  src.includes("var lockSvg =") && src.includes("var openLockSvg =") &&
+  src.includes('d="M8 11V7a4 4 0 0 1 8 0v4"') &&
+  src.includes('d="M8 11V7a4 4 0 0 1 7.8-1.2"') &&
+  src.includes('typePrivate: "خصوصی", typePublic: "عمومی"') &&
+  src.includes('typePrivate: "Private", typePublic: "Public"'));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
