@@ -31,6 +31,9 @@ const PW_MAX_PER_SOURCE = 10;
 const PW_MAX_PER_ROOM = 200;
 const PW_PBKDF2_ITER = 100000; // سقف مجاز PBKDF2 در Workers
 const PUB_COORD_RE = /^[A-Za-z0-9_-]{43}$/; // مختصات P-256: ۳۲ بایت base64url بدون padding
+const SIG_RE = /^[A-Za-z0-9_-]{86}$/; // امضای ECDSA P-256 خام (r||s): ۶۴ بایت base64url
+const NONCE_RE = /^[A-Za-z0-9_-]{22}$/; // نانس ورود: ۱۶ بایت base64url
+const JOIN_SIG_WINDOW_MS = 10 * 60 * 1000; // پنجره‌ی تازگی امضای ورود (اختلاف ساعت گوشی)
 const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_PENDING = 8;
 const MAX_PENDING_PER_SOURCE = 3; // یک منبع صف تأیید را پر نمی‌کند (خانواده‌ی پشت یک IP جا دارد)
@@ -146,6 +149,46 @@ async function pubKeyFingerprint(pubKey) {
   const hex = await sha256Hex("khras-key:" + pubKey);
   return hex.slice(0, 12).match(/.{1,4}/g).join("-");
 }
+// --- هویت امضاشده‌ی دستگاه ---
+// کلید امضای ECDSA پایدار هر دستگاه، کلید ECDH نشست را امضا می‌کند تا سرور
+// (یا مهاجم وسط راهِ سرور صادق) نتواند کلید عمومی مهمان را پیش از تأیید
+// میزبان بی‌صدا عوض کند. قالب پیام امضاشده با هسته‌ی کلاینت یکی است و
+// تست هویت هر دو طرف را به هم می‌دوزد.
+function parsePubJwk(raw) {
+  return (raw && typeof raw === "object" &&
+    typeof raw.x === "string" && typeof raw.y === "string" &&
+    PUB_COORD_RE.test(raw.x) && PUB_COORD_RE.test(raw.y))
+    ? { kty: "EC", crv: "P-256", x: raw.x, y: raw.y } : null;
+}
+function b64uDecodeBytes(text) {
+  const b64 = String(text).split("-").join("+").split("_").join("/");
+  const bin = atob(b64 + "=".repeat((4 - b64.length % 4) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function identityFingerprint(identityKey) {
+  if (!identityKey) return null;
+  const hex = await sha256Hex("khras-id:" + identityKey);
+  return hex.slice(0, 12).match(/.{1,4}/g).join("-");
+}
+function joinSigPayload(room, name, pubKey, nonce, ts) {
+  return "khras-join-v1\n" + room + "\n" + name + "\n" + pubKey + "\n" + nonce + "\n" + ts;
+}
+function epochSigPayload(room, from, to, epoch, seq, iv, ct) {
+  return "khras-epoch-v1\n" + room + "\n" + from + "\n" + to + "\n" +
+    (epoch >>> 0) + "\n" + seq + "\n" + iv + "\n" + ct;
+}
+async function verifyIdentitySig(identityPub, sig, payload) {
+  if (!identityPub || typeof sig !== "string" || !SIG_RE.test(sig)) return false;
+  try {
+    const key = await crypto.subtle.importKey("jwk", identityPub,
+      { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" }, key,
+      b64uDecodeBytes(sig), new TextEncoder().encode(payload));
+  } catch (e) { return false; }
+}
 function randomTokenHex() {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 }
@@ -192,6 +235,8 @@ export class CallRoom {
   joinRequestOf(att) {
     return { id: att.id, name: att.name, e2eePub: att.e2eePub || null,
              e2eeFp: att.e2eeFp || null,
+             identityPub: att.identityPub || null,
+             identityFp: att.identityFp || null,
              e2eePlain: !!att.e2eePlain, e2eeCapable: !!att.e2eeCapable,
              joinedAt: att.joinedAt || 0 };
   }
@@ -236,6 +281,8 @@ export class CallRoom {
       e2eePub: att.e2eePub || null,
       e2eeSig: att.e2eeSig || null,
       e2eeFp: att.e2eeFp || null,
+      identityPub: att.identityPub || null,
+      identityFp: att.identityFp || null,
       e2eePlain: !!att.e2eePlain,
       e2eeCapable: !!att.e2eeCapable,
       state: att.state || {},
@@ -436,7 +483,7 @@ export class CallRoom {
   // (قفل/رمز/تأییدها/ممنوع‌ها) به اتاق بعدی نرسد.
   async resetRoomState() {
     for (const key of ["settings", "hostId", "locked", "chat", "pwHash",
-                       "pwAttempts", "approvedPubs", "approvedPlain", "resumeHashes", "banned", "rejectCooldown"]) {
+                       "pwAttempts", "approvedPubs", "approvedPlain", "approvedIdentity", "resumeHashes", "banned", "rejectCooldown"]) {
       await this.ctx.storage.delete(key);
     }
   }
@@ -503,6 +550,7 @@ export class CallRoom {
     return {
       pubs: new Set(raw && Array.isArray(raw.pubs) ? raw.pubs : []),
       srcs: new Set(raw && Array.isArray(raw.srcs) ? raw.srcs : []),
+      ids: new Set(raw && Array.isArray(raw.ids) ? raw.ids : []),
     };
   }
 
@@ -510,7 +558,7 @@ export class CallRoom {
   // کلید عمومی نگه می‌دارد. ادعای کلید تأییدشده بدون این توکن = صف تأیید.
   // توکن بازگشت کوتاه‌عمر است و هر بار که توکن تازه صادر شود (تأیید یا
   // بازگشت موفق) توکن قبلی باطل می‌شود؛ هش با زمان انقضا نگه داشته می‌شود.
-  async issueResumeToken(pub, plain) {
+  async issueResumeToken(pub, plain, identityPub) {
     if (!pub) return null;
     const pubKey = pub.x + "." + pub.y;
     let pubs = (await this.ctx.storage.get("approvedPubs")) || [];
@@ -527,6 +575,12 @@ export class CallRoom {
     plainMap[pubKey] = !!plain;
     for (const k of Object.keys(plainMap)) if (!kept.has(k)) delete plainMap[k];
     await this.ctx.storage.put("approvedPlain", plainMap);
+    // پین هویت<->کلید ECDH عضو تأییدشده: بازگشت با هویت دیگر تأیید تازه
+    // می‌خواهد، حتی با توکن بازگشت معتبر؛ تعویض بی‌صدا ممکن نیست.
+    const idMap = (await this.ctx.storage.get("approvedIdentity")) || {};
+    if (identityPub) idMap[pubKey] = identityPub.x + "." + identityPub.y;
+    for (const k of Object.keys(idMap)) if (!kept.has(k)) delete idMap[k];
+    await this.ctx.storage.put("approvedIdentity", idMap);
     const token = randomTokenHex();
     const hashes = (await this.ctx.storage.get("resumeHashes")) || {};
     const now = Date.now();
@@ -562,25 +616,27 @@ export class CallRoom {
     }
   }
 
-  async rejectCooldownActive(src, pubKey) {
+  async rejectCooldownActive(src, pubKey, identityKey) {
     const raw = (await this.ctx.storage.get("rejectCooldown")) || {};
     const now = Date.now();
     const until = Math.max(
       (src && raw.srcs && raw.srcs[src]) || 0,
-      (pubKey && raw.pubs && raw.pubs[pubKey]) || 0);
+      (pubKey && raw.pubs && raw.pubs[pubKey]) || 0,
+      (identityKey && raw.ids && raw.ids[identityKey]) || 0);
     return until > now ? until - now : 0;
   }
 
-  async recordRejectCooldown(src, pubKey) {
+  async recordRejectCooldown(src, pubKey, identityKey) {
     const raw = (await this.ctx.storage.get("rejectCooldown")) || {};
     const now = Date.now(), until = now + REJECT_COOLDOWN_MS;
-    raw.srcs = raw.srcs || {}; raw.pubs = raw.pubs || {};
-    for (const map of [raw.srcs, raw.pubs]) {
+    raw.srcs = raw.srcs || {}; raw.pubs = raw.pubs || {}; raw.ids = raw.ids || {};
+    for (const map of [raw.srcs, raw.pubs, raw.ids]) {
       for (const k of Object.keys(map)) if (!(map[k] > now)) delete map[k];
     }
     if (src) raw.srcs[src] = until;
     if (pubKey) raw.pubs[pubKey] = until;
-    for (const map of [raw.srcs, raw.pubs]) {
+    if (identityKey) raw.ids[identityKey] = until;
+    for (const map of [raw.srcs, raw.pubs, raw.ids]) {
       const keys = Object.keys(map);
       for (const k of keys.slice(0, Math.max(0, keys.length - 64))) delete map[k];
     }
@@ -975,7 +1031,8 @@ export class CallRoom {
       const id = crypto.randomUUID(); // شناسه‌ی کامل، بدون بریدن
       server.serializeAttachment({
         // src فقط هش IP است (برای سقف تلاش رمز)؛ IP خام نگه داشته/لاگ نمی‌شود.
-        id, src,
+        // room از مسیر سوکت می‌آید و مبنای امضای ورود است، نه ادعای کلاینت.
+        id, src, room: ROOM_RE.test(url.pathname.slice(4)) ? url.pathname.slice(4) : null,
         name: null, token: null, tokenExp: 0, sessionId: null, tracks: [],
         host: false, handUp: false, state: {}, joinedAt: 0, lastAccrue: 0,
         iceCount: 0, sessionCount: 0, subCount: 0, chatTimes: [], reactTimes: [],
@@ -1119,23 +1176,44 @@ export class CallRoom {
         this.closePendingHostLeft();
       }
       const name = cleanName(msg.name);
-      const pub = (msg.e2eePub && typeof msg.e2eePub === "object" &&
-        typeof msg.e2eePub.x === "string" && typeof msg.e2eePub.y === "string" &&
-        PUB_COORD_RE.test(msg.e2eePub.x) && PUB_COORD_RE.test(msg.e2eePub.y))
-        ? { kty: "EC", crv: "P-256", x: msg.e2eePub.x, y: msg.e2eePub.y } : null;
+      const pub = parsePubJwk(msg.e2eePub);
       const pubKey = pub ? pub.x + "." + pub.y : null;
       const pubFp = pubKey ? await pubKeyFingerprint(pubKey) : null;
+      const identityPub = parsePubJwk(msg.identityPub);
+      const identityKey = identityPub ? identityPub.x + "." + identityPub.y : null;
+      const identityFp = identityKey ? await identityFingerprint(identityKey) : null;
       // «بدون رمزنگاری» را سرور از روی توانایی/کلید تعیین می‌کند، نه فقط ادعای
       // کلاینت: ناتوان یا بی‌کلید صادقانه plain است، حتی اگر plain=false بفرستد.
       const effectivePlain = !!msg.e2eePlain || !msg.e2eeCapable || !pub;
       const banned = await this.bannedSets();
-      if ((pubKey && banned.pubs.has(pubKey)) || (att.src && banned.srcs.has(att.src))) {
+      if ((pubKey && banned.pubs.has(pubKey)) ||
+          (identityKey && banned.ids.has(identityKey)) ||
+          (att.src && banned.srcs.has(att.src))) {
         this.send(ws, { type: "banned" });
         ws.close(4001, "banned");
         return;
       }
+      // هویت امضاشده پیش از صف تأیید/ورود سنجیده می‌شود: عضو توانمندِ دارای
+      // کلید ECDH باید امضای معتبر هویت دستگاهش روی اتاق+اسم+کلید ECDH
+      // داشته باشد؛ امضای بد/نبودنش یعنی رد، نه ورود بی‌هویت. مسیر
+      // «بدون رمزنگاری»ی مرورگر ناسازگار (بی‌کلید/ناتوان) دست‌نخورده می‌ماند،
+      // ولی اگر هویتی فرستاده شود همان هم باید معتبر باشد.
+      const identityPresented = msg.identityPub != null || msg.identitySig != null;
+      if ((msg.e2eeCapable && pub) || identityPresented) {
+        const ts = msg.identityTs;
+        const sigOk = !!(pub && identityPub && att.room &&
+          typeof msg.identityNonce === "string" && NONCE_RE.test(msg.identityNonce) &&
+          Number.isInteger(ts) && Math.abs(Date.now() - ts) <= JOIN_SIG_WINDOW_MS &&
+          await verifyIdentitySig(identityPub, msg.identitySig,
+            joinSigPayload(att.room, name, pubKey, msg.identityNonce, ts)));
+        if (!sigOk) {
+          this.send(ws, { type: "identity-bad" });
+          ws.close(4005, "identity");
+          return;
+        }
+      }
       const others = this.peers();
-      if (others.length && (await this.rejectCooldownActive(att.src, pubKey))) {
+      if (others.length && (await this.rejectCooldownActive(att.src, pubKey, identityKey))) {
         this.send(ws, { type: "rejected", cooldown: true });
         ws.close(4003, "reject cooldown");
         return;
@@ -1144,15 +1222,21 @@ export class CallRoom {
       // وسط تماس قطع شده، با همان توکن به اتاق قفل‌شده هم برمی‌گردد.
       const approvedPubsEarly = (await this.ctx.storage.get("approvedPubs")) || [];
       const approvedPlainEarly = (await this.ctx.storage.get("approvedPlain")) || {};
+      const approvedIdentityEarly = (await this.ctx.storage.get("approvedIdentity")) || {};
       const resumeHashesEarly = (await this.ctx.storage.get("resumeHashes")) || {};
       const presentedHashEarly = (typeof msg.resumeToken === "string" && msg.resumeToken)
         ? await sha256Hex(msg.resumeToken.slice(0, 128)) : null;
       const resumeRecEarly = pubKey ? resumeHashesEarly[pubKey] : null;
+      // پین هویت: هویت عوض‌شده روی همان کلید ECDH بازگشت مستقیم نمی‌گیرد؛
+      // بی‌پین فقط برای عضو plain (مرورگر ناسازگار) قابل قبول است.
+      const identityPinEarly = pubKey ? approvedIdentityEarly[pubKey] : null;
+      const identityOkEarly = identityPinEarly
+        ? identityKey === identityPinEarly : effectivePlain;
       const resumeOkEarly = !!(pubKey && approvedPubsEarly.includes(pubKey) &&
         presentedHashEarly && resumeRecEarly && typeof resumeRecEarly === "object" &&
         resumeRecEarly.exp > Date.now() && typeof resumeRecEarly.hash === "string" &&
         timingSafeEqualHex(presentedHashEarly, resumeRecEarly.hash) &&
-        !!approvedPlainEarly[pubKey] === effectivePlain);
+        !!approvedPlainEarly[pubKey] === effectivePlain && identityOkEarly);
       const isCreator = others.length === 0;
       // اتاق خالیِ منقضی: همه‌ی وضعیت قبلی دور ریخته می‌شود.
       const emptySince = await this.ctx.storage.get("emptySince");
@@ -1232,6 +1316,7 @@ export class CallRoom {
       // داده‌های لازم برای تصمیم نهایی، پیش از بخش هم‌زمان خوانده می‌شوند.
       const approvedPubs = (await this.ctx.storage.get("approvedPubs")) || [];
       const approvedPlain = (await this.ctx.storage.get("approvedPlain")) || {};
+      const approvedIdentity = (await this.ctx.storage.get("approvedIdentity")) || {};
       const resumeHashes = (await this.ctx.storage.get("resumeHashes")) || {};
       const presentedHash = (typeof msg.resumeToken === "string" && msg.resumeToken)
         ? await sha256Hex(msg.resumeToken.slice(0, 128)) : null;
@@ -1277,7 +1362,9 @@ export class CallRoom {
           return;
         }
       }
-      if ((pubKey && banned.pubs.has(pubKey)) || (att.src && banned.srcs.has(att.src))) {
+      if ((pubKey && banned.pubs.has(pubKey)) ||
+          (identityKey && banned.ids.has(identityKey)) ||
+          (att.src && banned.srcs.has(att.src))) {
         this.send(ws, { type: "banned" });
         ws.close(4001, "banned");
         return;
@@ -1287,10 +1374,12 @@ export class CallRoom {
       // ادعای کلید بدون توکن دوباره به صف تأیید می‌رود.
       const needsApproval = settings.e2ee && !settings.publicRoom && !finalCreator;
       const resumeRec = pubKey ? resumeHashes[pubKey] : null;
+      const identityPin = pubKey ? approvedIdentity[pubKey] : null;
+      const identityOk = identityPin ? identityKey === identityPin : effectivePlain;
       const resumeOk = !!(pubKey && approvedPubs.includes(pubKey) && presentedHash &&
         resumeRec && typeof resumeRec === "object" && resumeRec.exp > now &&
         typeof resumeRec.hash === "string" && timingSafeEqualHex(presentedHash, resumeRec.hash) &&
-        !!approvedPlain[pubKey] === effectivePlain);
+        !!approvedPlain[pubKey] === effectivePlain && identityOk);
       if (needsApproval && !resumeOk) {
         if (finalPending.length >= MAX_PENDING ||
             finalPending.filter((p) => att.src && p.att.src === att.src).length >=
@@ -1302,6 +1391,7 @@ export class CallRoom {
         ws.serializeAttachment(Object.assign({}, att, {
           name, pending: true, joinedAt: now, deadline: now + 120000,
           e2eePub: pub, e2eeSig: null, e2eeFp: pubFp,
+          identityPub, identityFp,
           e2eePlain: effectivePlain, e2eeCapable: !!msg.e2eeCapable,
         }));
         const hostEntry = this.peers().find((p) => p.att.host);
@@ -1317,6 +1407,7 @@ export class CallRoom {
         e2eePub: pub,
         e2eeSig: null,
         e2eeFp: pubFp,
+        identityPub, identityFp,
         e2eePlain: effectivePlain,
         e2eeCapable: !!msg.e2eeCapable,
       });
@@ -1331,7 +1422,7 @@ export class CallRoom {
       // ورود مستقیم اتاق عمومی تأیید میزبان نیست و توکن بازگشت نمی‌گیرد؛
       // فقط سازنده و بازگشتِ قبلاً تأییدشده توکن تازه می‌گیرند.
       if (settings.e2ee && pub && (finalCreator || resumeOk)) {
-        resumeToken = await this.issueResumeToken(pub, mine.e2eePlain);
+        resumeToken = await this.issueResumeToken(pub, mine.e2eePlain, identityPub);
       }
       await this.sendWelcome(ws, mine, settings, resumeToken);
       await this.ensureHost();
@@ -1490,7 +1581,9 @@ export class CallRoom {
       if (msg.type === "reject") {
         this._closedHandled.add(target.att.id);
         await this.recordRejectCooldown(target.att.src,
-          target.att.e2eePub ? target.att.e2eePub.x + "." + target.att.e2eePub.y : null);
+          target.att.e2eePub ? target.att.e2eePub.x + "." + target.att.e2eePub.y : null,
+          target.att.identityPub
+            ? target.att.identityPub.x + "." + target.att.identityPub.y : null);
         this.send(target.ws, { type: "rejected" });
         try { target.ws.close(4003, "rejected"); } catch (e) {}
         await this.notifyHostQueue();
@@ -1510,7 +1603,10 @@ export class CallRoom {
         await this.notifyHostQueue();
         return;
       }
+      const targetIdentityKey = target.att.identityPub
+        ? target.att.identityPub.x + "." + target.att.identityPub.y : null;
       if ((targetPubKey && banned.pubs.has(targetPubKey)) ||
+          (targetIdentityKey && banned.ids.has(targetIdentityKey)) ||
           (target.att.src && banned.srcs.has(target.att.src))) {
         this._closedHandled.add(target.att.id);
         this.send(target.ws, { type: "banned" });
@@ -1544,7 +1640,8 @@ export class CallRoom {
       });
       target.ws.serializeAttachment(approved);
       let resumeToken = null;
-      if (approved.e2eePub) resumeToken = await this.issueResumeToken(approved.e2eePub, approved.e2eePlain);
+      if (approved.e2eePub) resumeToken = await this.issueResumeToken(
+        approved.e2eePub, approved.e2eePlain, approved.identityPub || null);
       await this.sendWelcome(target.ws, approved, settings, resumeToken);
       await this.notifyHostQueue();
       return;
@@ -1565,8 +1662,14 @@ export class CallRoom {
         { epochTimes: times }));
       const target = this.peers().find((p) => p.att.id === msg.to);
       if (target && !target.att.e2eePlain && target.att.e2eeCapable && target.att.e2eePub) {
+        // توزیع کلید دوره امضاشده است؛ سرور با هویت پین‌شده‌ی توزیع‌کننده
+        // می‌سنجد و گیرنده هم مستقل دوباره می‌سنجد. بی‌امضا/امضای بد = رد.
+        const sigOk = !!(att.identityPub && att.room &&
+          await verifyIdentitySig(att.identityPub, msg.sig,
+            epochSigPayload(att.room, att.id, msg.to, msg.epoch, msg.seq, msg.iv, msg.ct)));
+        if (!sigOk) return;
         this.send(target.ws, { type: "e2ee-epoch", from: att.id,
-          epoch: msg.epoch >>> 0, seq: msg.seq, iv: msg.iv, ct: msg.ct });
+          epoch: msg.epoch >>> 0, seq: msg.seq, iv: msg.iv, ct: msg.ct, sig: msg.sig });
       }
       return;
     }
@@ -1601,7 +1704,8 @@ export class CallRoom {
         // عضوی که مرورگرش رمزنگاری ندارد یا کلید عمومی نداده، صادقانه
         // «بدون رمزنگاری» نشان می‌خورد؛ رسانه‌ی بقیه قفل می‌ماند.
         for (const peer of this.peers()) {
-          if (peer.att.e2eePlain || !peer.att.e2eeCapable || !peer.att.e2eePub) {
+          if (peer.att.e2eePlain || !peer.att.e2eeCapable || !peer.att.e2eePub ||
+              !peer.att.identityPub) {
             if (!peer.att.e2eePlain) {
               peer.ws.serializeAttachment(Object.assign({}, peer.att, { e2eePlain: true }));
             }
@@ -1667,12 +1771,16 @@ export class CallRoom {
       const targetAtt = target.att;
       const pubKey = targetAtt.e2eePub
         ? targetAtt.e2eePub.x + "." + targetAtt.e2eePub.y : null;
-      // تب/سوکت دوم با همان کلید عمومی هم اخراج می‌شود؛ نشانه کلید است،
-      // نه آی‌پی مشترک که عضو خانواده پشت همان اینترنت را هم بیرون بیندازد.
-      const sameKey = pubKey
+      const identityKey = targetAtt.identityPub
+        ? targetAtt.identityPub.x + "." + targetAtt.identityPub.y : null;
+      // تب/سوکت دوم با همان کلید عمومی یا همان هویت دستگاه هم اخراج می‌شود؛
+      // نشانه کلید است، نه آی‌پی مشترک که عضو خانواده را هم بیرون بیندازد.
+      const sameKey = (pubKey || identityKey)
         ? this.peers().concat(this.pendingList()).filter((peer) =>
-            peer.att.e2eePub &&
-            peer.att.e2eePub.x + "." + peer.att.e2eePub.y === pubKey)
+            (pubKey && peer.att.e2eePub &&
+              peer.att.e2eePub.x + "." + peer.att.e2eePub.y === pubKey) ||
+            (identityKey && peer.att.identityPub &&
+              peer.att.identityPub.x + "." + peer.att.identityPub.y === identityKey))
         : [target];
       const victims = sameKey.length ? sameKey : [target];
       // پیش از هر await: همه از حاضرها حذف و توکنشان باطل می‌شود تا
@@ -1700,12 +1808,17 @@ export class CallRoom {
         const plainMap = (await this.ctx.storage.get("approvedPlain")) || {};
         delete plainMap[pubKey];
         await this.ctx.storage.put("approvedPlain", plainMap);
+        const idMap = (await this.ctx.storage.get("approvedIdentity")) || {};
+        delete idMap[pubKey];
+        await this.ctx.storage.put("approvedIdentity", idMap);
       }
       const banned = await this.bannedSets();
       if (pubKey) banned.pubs.add(pubKey);
-      else if (targetAtt.src) banned.srcs.add(targetAtt.src);
+      if (identityKey) banned.ids.add(identityKey);
+      if (!pubKey && !identityKey && targetAtt.src) banned.srcs.add(targetAtt.src);
       await this.ctx.storage.put("banned", {
         pubs: [...banned.pubs].slice(-64), srcs: [...banned.srcs].slice(-64),
+        ids: [...banned.ids].slice(-64),
       });
       let anyPending = false;
       for (const victim of victims) {
@@ -2336,8 +2449,47 @@ var KhrasE2EE = (function () {
     } catch (e) { return null; }
   }
 
+  // --- هویت امضاشده‌ی دستگاه (ECDSA P-256) ---
+  // قالب پیام‌ها با سرور یکی است؛ تست هویت هر دو طرف را به هم می‌دوزد.
+  function joinSigPayload(room, name, pubKey, nonce, ts) {
+    return "khras-join-v1\n" + room + "\n" + name + "\n" + pubKey + "\n" + nonce + "\n" + ts;
+  }
+  function epochSigPayload(room, from, to, epoch, seq, iv, ct) {
+    return "khras-epoch-v1\n" + room + "\n" + from + "\n" + to + "\n" +
+      (epoch >>> 0) + "\n" + seq + "\n" + iv + "\n" + ct;
+  }
+  async function signIdentity(privateKey, payload) {
+    var sig = await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" }, privateKey, utf8(payload));
+    return b64uEncode(new Uint8Array(sig));
+  }
+  async function verifyIdentity(identityPub, sig, payload) {
+    if (!identityPub || !identityPub.x || !identityPub.y ||
+        typeof sig !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(sig)) return false;
+    try {
+      var key = await crypto.subtle.importKey("jwk",
+        { kty: "EC", crv: "P-256", x: identityPub.x, y: identityPub.y },
+        { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      return await crypto.subtle.verify(
+        { name: "ECDSA", hash: "SHA-256" }, key, b64uDecode(sig), utf8(payload));
+    } catch (e) { return false; }
+  }
+  async function identityFingerprint(identityPub) {
+    if (!identityPub || !identityPub.x || !identityPub.y) return null;
+    var digest = await crypto.subtle.digest("SHA-256",
+      utf8("khras-id:" + identityPub.x + "." + identityPub.y));
+    var hex = "";
+    new Uint8Array(digest).forEach(function (b) {
+      hex += b.toString(16).padStart(2, "0");
+    });
+    return hex.slice(0, 12).match(/.{1,4}/g).join("-");
+  }
+
   return {
     b64uEncode: b64uEncode, b64uDecode: b64uDecode, hkdf: hkdf, utf8: utf8,
+    joinSigPayload: joinSigPayload, epochSigPayload: epochSigPayload,
+    signIdentity: signIdentity, verifyIdentity: verifyIdentity,
+    identityFingerprint: identityFingerprint,
     setEpoch: setEpoch, currentEpoch: currentEpoch,
     encryptFrame: encryptFrame, decryptFrame: decryptFrame,
     encryptChat: encryptChat, decryptChat: decryptChat,
@@ -2750,6 +2902,11 @@ const PAGE = `<!doctype html>
   #approveCard[hidden] { display:none; }
   #approveCard .who { font-size:16px; font-weight:800; margin-bottom:4px; }
   #approveCard .sub { color:var(--mist); font-size:13px; line-height:1.8; margin-bottom:12px; }
+  #approveFp, #pendingFp { color:var(--amber); font-size:13px; font-weight:700;
+    line-height:1.9; margin:-6px 0 12px; unicode-bidi:plaintext; }
+  #approveFp b, #pendingFp b { direction:ltr; unicode-bidi:embed; letter-spacing:.5px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  #pendingFp { margin:0 0 4px; }
   #approveCard .row { display:flex; gap:9px; }
   #approveCard button { flex:1; padding:14px; border-radius:16px; font-size:15px; font-weight:800; }
   #approveYes { background:var(--amber); color:var(--amber-ink); }
@@ -2907,6 +3064,7 @@ const PAGE = `<!doctype html>
 <div id="approveCard" hidden role="alertdialog" aria-live="assertive">
   <div class="who" id="approveWho"></div>
   <div class="sub" id="approveSub"></div>
+  <div id="approveFp" hidden></div>
   <div class="row">
     <button type="button" id="approveYes"><span data-i18n="approveYes">تأیید و ورود</span></button>
     <button type="button" id="approveNo"><span data-i18n="approveNo">رد</span></button>
@@ -2933,6 +3091,7 @@ const PAGE = `<!doctype html>
     <div class="spinner" aria-hidden="true"></div>
     <h3 data-i18n="pendingTitle">منتظر تأیید میزبانیم…</h3>
     <p class="hint" id="pendingText"></p>
+    <p id="pendingFp" hidden></p>
     <div class="actions">
       <button id="pendingCancel" class="ghost"><span data-i18n="pendingCancel">لغو و برگشت</span></button>
     </div>
@@ -3041,6 +3200,10 @@ var STRINGS = {
     approveSubPlain: "مرورگرش رمزنگاری رو پشتیبانی نمی‌کنه؛ بدون رمزنگاری وارد می‌شه و نشانش برای همه میاد.",
     approveQueue: " ({n} نفر در صف)",
     approveYes: "تأیید و ورود", approveNo: "رد",
+    approveFp: "اثر انگشت هویت دستگاهش:",
+    identityMine: "اثر انگشت هویت دستگاهت:",
+    identitySession: "(فقط همین نشست؛ مرورگرت ذخیره‌ی پایدار نداد)",
+    identityBad: "امضای هویت دستگاهت تأیید نشد؛ صفحه را تازه کن و دوباره تلاش کن.",
     rejectedMsg: "میزبان ورودت رو تأیید نکرد.",
     approvalTimeout: "میزبان جواب نداد؛ دوباره تلاش کن.",
     joinRequestToast: "درخواست ورود تازه داری.",
@@ -3152,6 +3315,10 @@ var STRINGS = {
     approveSubPlain: "Their browser does not support encryption; they join unencrypted and everyone sees the badge.",
     approveQueue: " ({n} in queue)",
     approveYes: "Approve and let in", approveNo: "Reject",
+    approveFp: "Their device identity fingerprint:",
+    identityMine: "Your device identity fingerprint:",
+    identitySession: "(this session only; your browser gave no persistent storage)",
+    identityBad: "Your device identity signature was not accepted; refresh the page and try again.",
     rejectedMsg: "The host did not approve your entry.",
     approvalTimeout: "The host did not answer; try again.",
     joinRequestToast: "You have a new join request.",
@@ -3225,6 +3392,7 @@ function rerenderChatLang() {
   });
   if ($("passwordHint")) $("passwordHint").textContent = t(passwordHintKey);
   if ($("pendingText")) $("pendingText").textContent = t("pendingText");
+  if (typeof renderPendingFp === "function") renderPendingFp();
   if (e2eeWarnReasonKey && $("e2eeWarnText"))
     $("e2eeWarnText").textContent = t(e2eeWarnReasonKey);
   if (codeErrorKey && $("codeError") && !$("codeError").hidden)
@@ -3333,9 +3501,11 @@ $("codeInput").addEventListener("input", function () {
 });
 try { $("name").value = localStorage.getItem("tamas-name") || ""; } catch (e) {}
 function cleanName(raw) {
-  return String(raw || "")
-    .replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]/g, "")
-    .trim().slice(0, 24).trim();
+  // دقیقاً همان پاک‌سازی سرور: اسم امضاشده باید همان اسمی باشد که سرور می‌سنجد.
+  var cleaned = [...String(raw || "")
+    .replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b\\u200e\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]/g, "")
+    .trim()].slice(0, 24).join("").trim();
+  return cleaned;
 }
 function syncAvatar() { var n = cleanName($("name").value);
   $("previewAvatar").textContent = n ? n[0] : (lang === "en" ? "?" : "؟"); }
@@ -3614,6 +3784,7 @@ function ensurePeer(peer) {
               subscribed: new Set(), state: peer.state || {}, handUp: !!peer.handUp,
               joinedAt: peer.joinedAt || 0,
               e2eePub: peer.e2eePub || null, e2eeSig: peer.e2eeSig || null,
+              identityPub: peer.identityPub || null, identityFp: peer.identityFp || null,
               e2eePlain: !!peer.e2eePlain, e2eeCapable: !!peer.e2eeCapable,
               sessionId: peer.sessionId || null, tracks: peer.tracks || [] };
     if (entry.e2eePlain) markPlainSender(entry.id);
@@ -3626,7 +3797,14 @@ function ensurePeer(peer) {
     if (peer.state) entry.state = peer.state;
     if (peer.handUp !== undefined) entry.handUp = !!peer.handUp;
     if (peer.joinedAt) entry.joinedAt = peer.joinedAt;
-    if (peer.e2eePub) { entry.e2eePub = peer.e2eePub; entry.e2eeSig = peer.e2eeSig; }
+    // پین سمت گیرنده: کلید/هویت عضو حاضر بی‌صدا عوض نمی‌شود؛ مقدار تازه‌ی
+    // متفاوت برای همان نفر نادیده گرفته می‌شود تا تعویض وسط تماس ممکن نباشد.
+    if (peer.e2eePub && !entry.e2eePub) {
+      entry.e2eePub = peer.e2eePub; entry.e2eeSig = peer.e2eeSig;
+    }
+    if (peer.identityPub && !entry.identityPub) {
+      entry.identityPub = peer.identityPub; entry.identityFp = peer.identityFp || null;
+    }
     if (peer.e2eePlain !== undefined) entry.e2eePlain = !!peer.e2eePlain;
     if (peer.e2eeCapable !== undefined) entry.e2eeCapable = !!peer.e2eeCapable;
     if (entry.e2eePlain) markPlainSender(entry.id);
@@ -4064,16 +4242,32 @@ function connectWs(isReconnect) {
   var proto = location.protocol === "https:" ? "wss:" : "ws:";
   var sock = new WebSocket(proto + "//" + location.host + "/ws/" + room);
   ws = sock;
-  sock.onopen = function () {
+  sock.onopen = async function () {
     if (ws !== sock) { try { sock.close(); } catch (e) {} return; }
     var resumeToken = null;
     try { resumeToken = sessionStorage.getItem("khras-resume:" + room); } catch (e) {}
-    sock.send(JSON.stringify({ type: "join", name: myName, settings: presetSettings,
+    var joinMsg = { type: "join", name: myName, settings: presetSettings,
       roomPassword: lobbyPassword, resumeToken: resumeToken,
       e2eePub: e2eeIdentity ? e2eeIdentity.pubJwk : null,
-      e2eeSig: e2eeIdentity ? e2eeIdentity.sig : null,
+      e2eeSig: null,
       e2eePlain: plainMode || plainConsent,
-      e2eeCapable: e2eeSupported }));
+      e2eeCapable: e2eeSupported };
+    if (e2eeIdentity && e2eeIdentity.signingKey) {
+      // امضای تازه برای هر ورود/بازگشت: اتاق+اسم+کلید ECDH+نانس+زمان.
+      var nonce = KhrasE2EE.b64uEncode(crypto.getRandomValues(new Uint8Array(16)));
+      var ts = Date.now();
+      try {
+        joinMsg.identityPub = e2eeIdentity.identityPubJwk;
+        joinMsg.identityNonce = nonce;
+        joinMsg.identityTs = ts;
+        joinMsg.identitySig = await KhrasE2EE.signIdentity(
+          e2eeIdentity.signingKey,
+          KhrasE2EE.joinSigPayload(room, myName,
+            e2eeIdentity.pubJwk.x + "." + e2eeIdentity.pubJwk.y, nonce, ts));
+      } catch (e) { /* سرور ورود بی‌امضای توانمند را رد می‌کند؛ بی‌صدا باز نمی‌شویم */ }
+    }
+    if (ws !== sock || sock.readyState !== 1) return;
+    sock.send(JSON.stringify(joinMsg));
   };
   sock.onmessage = function (ev) {
     if (ws !== sock) return;
@@ -4159,6 +4353,7 @@ function connectWs(isReconnect) {
     }
     else if (msg.type === "pending") {
       $("pendingText").textContent = t("pendingText");
+      renderPendingFp();
       $("pendingSheet").hidden = false;
       syncE2eeBadge();
       if (!e2eeSupported && !plainConsent) {
@@ -4200,6 +4395,13 @@ function connectWs(isReconnect) {
     }
     else if (msg.type === "password-too-short") { setStatusKey("passwordTooShort"); }
     else if (msg.type === "approve-blocked") { setStatusKey("approveBlocked"); }
+    else if (msg.type === "identity-bad") {
+      cancelPlainWarn();
+      $("pendingSheet").hidden = true;
+      leaving = true;
+      setStatusKey("identityBad");
+      setTimeout(function () { location.href = location.pathname; }, 2600);
+    }
     else if (msg.type === "plain-rejected") { setStatusKey("plainRejected"); }
     else if (msg.type === "join-queue") { renderApproveQueue(msg.queue || []); }
     else if (msg.type === "e2ee-epoch") { handleEpochMsg(msg); }
@@ -4896,6 +5098,13 @@ function renderApproveQueue(queue) {
     (queue.length > 1 ? t("approveQueue", { n: queue.length }) : "");
   $("approveSub").textContent = t(first.e2eePlain || !first.e2eeCapable || !first.e2eePub
     ? "approveSubPlain" : "approveSub");
+  var fpEl = $("approveFp");
+  if (first.identityFp) {
+    fpEl.textContent = t("approveFp") + " ";
+    var b = document.createElement("b"); b.textContent = first.identityFp;
+    fpEl.appendChild(b);
+    fpEl.hidden = false;
+  } else fpEl.hidden = true;
   card.hidden = false;
   document.body.classList.add("approve-open");
   // پیام تکراری درخواست ورود حذف می‌شود؛ کارت خودش همان پیام است.
@@ -4978,7 +5187,7 @@ $("maxPlus").onclick = function () {
 var e2eeSupported = (typeof RTCRtpScriptTransform !== "undefined") ||
   !!(window.RTCRtpSender && RTCRtpSender.prototype.createEncodedStreams);
 var e2eeWorker = null;
-var e2eeIdentity = null;       // { privateKey, pubJwk, sig }
+var e2eeIdentity = null;       // { privateKey, pubJwk, signingKey, identityPubJwk, identityFp, identityPersistent }
 var plainConsent = false;      // کاربر بعد از هشدار، ادامه‌ی بدون رمزنگاری را انتخاب کرد
 var plainMode = false;         // من در این اتاق بدون رمزنگاری‌ام
 var epochReady = false;
@@ -5016,24 +5225,99 @@ function markPlainSender(id) {
   workerPost({ type: "plain", id: id, plain: true });
 }
 
+function idbOpenIdentity() {
+  return new Promise(function (resolve, reject) {
+    if (typeof indexedDB === "undefined") { reject(new Error("no-idb")); return; }
+    var req = indexedDB.open("khras-identity", 1);
+    req.onupgradeneeded = function () { req.result.createObjectStore("keys"); };
+    req.onsuccess = function () { resolve(req.result); };
+    req.onerror = function () { reject(req.error || new Error("idb")); };
+    req.onblocked = function () { reject(new Error("idb-blocked")); };
+  });
+}
+function idbTx(db, mode, run) {
+  return new Promise(function (resolve, reject) {
+    var tx = db.transaction("keys", mode);
+    var req = run(tx.objectStore("keys"));
+    tx.oncomplete = function () { resolve(req ? req.result : undefined); };
+    tx.onerror = function () { reject(tx.error || new Error("idb-tx")); };
+    tx.onabort = function () { reject(tx.error || new Error("idb-abort")); };
+  });
+}
+// کلید امضای هویت دستگاه: پایدار در IndexedDB با کلید خصوصی غیرقابل‌استخراج؛
+// اگر IndexedDB نباشد/نشود، کلید فقط برای همین نشست است و همین صادقانه
+// کنار اثر انگشت نشان داده می‌شود (هویت نشست بعد از بستن صفحه عوض می‌شود).
+async function loadSigningKey() {
+  var fresh = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  try {
+    var db = await idbOpenIdentity();
+    try {
+      var stored = await idbTx(db, "readonly", function (store) {
+        return store.get("signing-v1");
+      });
+      if (stored && stored.privateKey && stored.publicKey &&
+          stored.privateKey.type === "private" && stored.publicKey.type === "public" &&
+          stored.privateKey.algorithm && stored.privateKey.algorithm.name === "ECDSA" &&
+          stored.privateKey.algorithm.namedCurve === "P-256" &&
+          stored.privateKey.usages && stored.privateKey.usages.indexOf("sign") >= 0) {
+        return { pair: stored, persistent: true };
+      }
+      // دو تب هم‌زمان: اول دوباره می‌خوانیم، بعد می‌نویسیم تا یک هویت بماند.
+      var winner = await idbTx(db, "readwrite", function (store) {
+        var getReq = store.get("signing-v1");
+        getReq.onsuccess = function () {
+          if (!getReq.result) store.put(fresh, "signing-v1");
+        };
+        return getReq;
+      });
+      if (winner && winner.privateKey && winner.publicKey &&
+          winner.privateKey.algorithm && winner.privateKey.algorithm.name === "ECDSA") {
+        return { pair: winner, persistent: true };
+      }
+      return { pair: fresh, persistent: true };
+    } finally { try { db.close(); } catch (e) {} }
+  } catch (e) {
+    return { pair: fresh, persistent: false };
+  }
+}
 async function prepareE2eeIdentity() {
-  // جفت‌کلید روی همین گوشی ساخته می‌شود؛ کلید خصوصی هرگز از گوشی بیرون نمی‌رود.
+  // جفت‌کلیدها روی همین گوشی ساخته می‌شوند؛ کلید خصوصی هرگز بیرون نمی‌رود.
   if (e2eeIdentity || !e2eeSupported) return e2eeIdentity;
-  // کلید خصوصی غیرقابل‌استخراج است؛ فقط کلید عمومی بیرون می‌رود.
+  // کلید ECDH نشست و کلید امضا هر دو غیرقابل‌استخراج‌اند؛ فقط عمومی‌ها بیرون می‌روند.
   var pair = await crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
   var pubJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  var signing = await loadSigningKey();
+  var idJwk = await crypto.subtle.exportKey("jwk", signing.pair.publicKey);
+  var identityPubJwk = { kty: "EC", crv: "P-256", x: idJwk.x, y: idJwk.y };
   e2eeIdentity = {
     privateKey: pair.privateKey,
     pubJwk: { kty: "EC", crv: "P-256", x: pubJwk.x, y: pubJwk.y },
-    sig: null,
+    signingKey: signing.pair.privateKey,
+    identityPubJwk: identityPubJwk,
+    identityFp: await KhrasE2EE.identityFingerprint(identityPubJwk),
+    identityPersistent: signing.persistent,
   };
   return e2eeIdentity;
 }
+function renderPendingFp() {
+  var el = $("pendingFp");
+  if (!el) return;
+  if (!e2eeIdentity || !e2eeIdentity.identityFp) { el.hidden = true; return; }
+  el.textContent = t("identityMine") + " ";
+  var b = document.createElement("b"); b.textContent = e2eeIdentity.identityFp;
+  el.appendChild(b);
+  if (!e2eeIdentity.identityPersistent) {
+    el.appendChild(document.createTextNode(" " + t("identitySession")));
+  }
+  el.hidden = false;
+}
 async function verifyPeerPub(peer) {
-  // لنگر اعتماد تأیید میزبان است: سرور فقط عضو تأییدشده را معرفی می‌کند و
-  // کلید دوره فقط برای همان کلید عمومیِ تأییدشده رمز می‌شود.
-  return !!(peer && peer.e2eePub && peer.e2eePub.x && peer.e2eePub.y);
+  // لنگر اعتماد تأیید میزبان + هویت امضاشده‌ی پین‌شده است: کلید دوره فقط
+  // برای عضوی رمز می‌شود که سرور هویتش را با کلید ECDHش پین کرده باشد.
+  return !!(peer && peer.e2eePub && peer.e2eePub.x && peer.e2eePub.y &&
+    peer.identityPub && peer.identityPub.x && peer.identityPub.y);
 }
 async function wrapKeyFor(peer, epochId, epochKey) {
   var theirPub = await crypto.subtle.importKey("jwk", peer.e2eePub,
@@ -5063,9 +5347,11 @@ async function unwrapEpoch(msg, senderPeer) {
 // قدیمی‌ترین عضو توانمندِ دارای راز. همه همین حساب را می‌کنند.
 function distributorId() {
   var candidates = [];
-  if (canEncrypt() && e2eeIdentity) candidates.push({ id: myId, joinedAt: myJoinedAt || 0, host: isHost });
+  if (canEncrypt() && e2eeIdentity && e2eeIdentity.signingKey) {
+    candidates.push({ id: myId, joinedAt: myJoinedAt || 0, host: isHost });
+  }
   peers.forEach(function (entry) {
-    if (entry.e2eeCapable && !entry.e2eePlain && entry.e2eePub) {
+    if (entry.e2eeCapable && !entry.e2eePlain && entry.e2eePub && entry.identityPub) {
       candidates.push({ id: entry.id, joinedAt: entry.joinedAt || 0, host: entry.id === hostId });
     }
   });
@@ -5096,22 +5382,28 @@ async function rotateEpoch() {
     peers.forEach(function (entry) { targets.push(entry); });
     // اول بسته‌بندی برای همه، بعد اعمال و ارسال یکجا: اگر وسط کار میزبانی/
     // عضویت عوض شد، دوره‌ی نیمه‌کاره روی خودم هم اعمال نمی‌شود.
+    var seq = epochSeqOut + 1;
     var wrappedAll = [];
     for (var i = 0; i < targets.length; i++) {
       var entry = targets[i];
       if (entry.e2eePlain || !entry.e2eeCapable || !entry.e2eePub) continue;
       try {
-        if (!(await verifyPeerPub(entry))) continue; // کلید عمومی جعلی کلید دوره نمی‌گیرد
-        wrappedAll.push({ id: entry.id, wrapped: await wrapKeyFor(entry, epochId, epochKey) });
+        if (!(await verifyPeerPub(entry))) continue; // بی‌هویت پین‌شده کلید دوره نمی‌گیرد
+        var wrapped = await wrapKeyFor(entry, epochId, epochKey);
+        // هر بسته‌ی دوره با هویت دستگاه توزیع‌کننده امضا می‌شود؛ بی‌امضا فرستاده نمی‌شود.
+        var sig = await KhrasE2EE.signIdentity(e2eeIdentity.signingKey,
+          KhrasE2EE.epochSigPayload(room, myId, entry.id, epochId, seq,
+            wrapped.iv, wrapped.ct));
+        wrappedAll.push({ id: entry.id, wrapped: wrapped, sig: sig });
       } catch (e) { /* خرابی یک گیرنده، بقیه را از کلید دوره محروم نمی‌کند */ }
     }
     if (!canEncrypt() || distributorId() !== myId || !ws || ws.readyState !== 1) return;
     setEpochEverywhere(epochId, epochKey);
-    var seq = ++epochSeqOut;
+    epochSeqOut = seq;
     wrappedAll.forEach(function (w) {
       if (peers.has(w.id) && ws && ws.readyState === 1) {
         ws.send(JSON.stringify({ type: "e2ee-epoch", to: w.id,
-          epoch: epochId, seq: seq, iv: w.wrapped.iv, ct: w.wrapped.ct }));
+          epoch: epochId, seq: seq, iv: w.wrapped.iv, ct: w.wrapped.ct, sig: w.sig }));
       }
     });
     updateVerifyCode();
@@ -5128,10 +5420,17 @@ async function handleEpochMsg(msg) {
   // شماره‌ی دوره الزامی است؛ نبودن یا کهنه بودنش یعنی رد.
   if (!Number.isInteger(msg.seq) || msg.seq < 1) return;
   if (msg.seq <= (epochSeqIn[msg.from] || 0)) return;
-  // شماره همان لحظه رزرو می‌شود تا دو پیام هم‌زمان با ترتیب برعکسِ بازشدن،
-  // دوره‌ی کهنه را روی دوره‌ی تازه ننشانند.
-  epochSeqIn[msg.from] = msg.seq;
   if (!(await verifyPeerPub(sender))) return;
+  // امضای توزیع‌کننده با هویت پین‌شده‌ی همان عضو سنجیده می‌شود؛ بی‌امضا یا
+  // امضای بد (حتی از سرور) رد است و شماره‌ی دوره را هم نمی‌سوزاند.
+  var sigOk = await KhrasE2EE.verifyIdentity(sender.identityPub, msg.sig,
+    KhrasE2EE.epochSigPayload(room, msg.from, myId, msg.epoch, msg.seq,
+      msg.iv, msg.ct));
+  if (!sigOk) return;
+  if (msg.seq <= (epochSeqIn[msg.from] || 0)) return;
+  // شماره پس از احراز و بدون await بین سنجش و ثبت رزرو می‌شود تا دوره‌ی
+  // کهنه روی دوره‌ی تازه ننشیند.
+  epochSeqIn[msg.from] = msg.seq;
   try {
     var epochKey = await unwrapEpoch(msg, sender);
     // وسط بازکردن، توزیع‌کننده عوض شده باشد دوره‌ی او دیگر پذیرفته نیست.
@@ -5153,7 +5452,11 @@ async function updateVerifyCode() {
   pubs.sort();
   var digest = await crypto.subtle.digest("SHA-256", KhrasE2EE.utf8(pubs.join("|")));
   var n = new DataView(digest).getUint32(0) % 1000000;
-  el.textContent = t("verifyCode") + ": " + String(n).padStart(6, "0");
+  el.textContent = t("verifyCode") + ": " + String(n).padStart(6, "0") +
+    (e2eeIdentity.identityFp
+      ? " · " + t("identityMine") + " " + e2eeIdentity.identityFp +
+        (e2eeIdentity.identityPersistent ? "" : " " + t("identitySession"))
+      : "");
 }
 
 function anyPlainMember() {

@@ -69,18 +69,62 @@ function addSocket(h, srcHash = "src-" + (++sockSeq)) {
     host: false, handUp: false, state: {}, joinedAt: 0, lastAccrue: 0,
     iceCount: 0, sessionCount: 0, subCount: 0, chatTimes: [], reactTimes: [],
     handTimes: [], stateTimes: [], pingTimes: [], hostTimes: [],
-    deadline: Date.now() + 15000,
+    deadline: Date.now() + 15000, room: "AUDITROOM1",
   });
   h.sockets.push(ws);
   return ws;
 }
 const send = (room, ws, msg) => room.webSocketMessage(ws, JSON.stringify(msg));
+// هویت امضاشده برای تست‌ها: هر کلید ECDH جعلی یک هویت ECDSA واقعی دارد و
+// ورودش را مثل کلاینت واقعی امضا می‌کند؛ همان کلید دوباره همان هویت را دارد.
+const identityByPub = new Map();
+const b64u = (bytes) => Buffer.from(bytes).toString("base64url");
+async function identityFor(pubJwk) {
+  const key = pubJwk.x + "." + pubJwk.y;
+  if (!identityByPub.has(key)) {
+    identityByPub.set(key, (async () => {
+      const pair = await crypto.subtle.generateKey(
+        { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+      const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+      return { privateKey: pair.privateKey,
+               pubJwk: { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y } };
+    })());
+  }
+  return identityByPub.get(key);
+}
+async function signJoin(m) {
+  if (m.e2eeCapable && m.e2eePub && m.e2eePub.x && m.e2eePub.x.length === 43 &&
+      !m.identityPub) {
+    const id = await identityFor(m.e2eePub);
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const ts = Date.now();
+    const payload = "khras-join-v1\nAUDITROOM1\n" + m.name + "\n" +
+      m.e2eePub.x + "." + m.e2eePub.y + "\n" + nonce + "\n" + ts;
+    m.identityPub = id.pubJwk;
+    m.identityNonce = nonce;
+    m.identityTs = ts;
+    m.identitySig = b64u(new Uint8Array(await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" }, id.privateKey,
+      new TextEncoder().encode(payload))));
+  }
+  return m;
+}
+async function epochMsg(fromWs, to, epoch, seq) {
+  const iv = "AAAAAAAAAAAAAAAA", ct = "AAAAAAAAAAAAAAAAAAAAAA";
+  const id = await identityFor(fromWs.att.e2eePub);
+  const payload = "khras-epoch-v1\nAUDITROOM1\n" + fromWs.att.id + "\n" + to +
+    "\n" + (epoch >>> 0) + "\n" + seq + "\n" + iv + "\n" + ct;
+  const sig = b64u(new Uint8Array(await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, id.privateKey,
+    new TextEncoder().encode(payload))));
+  return { type: "e2ee-epoch", to, epoch, seq, iv, ct, sig };
+}
 // پیش‌فرض محصول رمزنگاری روشن است؛ تست‌های قدیمی که اتاق باز می‌خواهند
 // صریح خاموشش می‌کنند تا قصدشان روشن بماند. تست پیش‌فرض جدا پایین هست.
-const join = (room, ws, msg = {}) => {
+const join = async (room, ws, msg = {}) => {
   const m = Object.assign({ type: "join", name: "مهمان" }, msg);
   m.settings = Object.assign({ e2ee: false }, m.settings || {});
-  return send(room, ws, m);
+  return send(room, ws, await signJoin(m));
 };
 const got = (ws, type) => ws.inbox.filter((m) => m.type === type);
 const pub = (x) => {
@@ -423,7 +467,8 @@ check("client identity failure goes to plain warning",
 check("client wrapKeyFor per-recipient try/catch",
   src.includes("خرابی یک گیرنده، بقیه را از کلید دوره محروم نمی‌کند"));
 check("client epoch seq monotonic + replay reject",
-  src.includes("var seq = ++epochSeqOut") && src.includes("msg.seq <= (epochSeqIn[msg.from] || 0)"));
+  src.includes("var seq = epochSeqOut + 1;") && src.includes("epochSeqOut = seq;") &&
+  src.includes("msg.seq <= (epochSeqIn[msg.from] || 0)"));
 check("client join button disabled first",
   src.indexOf('$("joinBtn").disabled = true;') <
   src.indexOf('myName = cleanName($("name").value)'));
@@ -713,8 +758,7 @@ check("client stores resume token per room in sessionStorage",
   await send(h2.room, host2, { type: "e2ee-epoch", to: guest2.att.id, epoch: 7,
     iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
   check("epoch relay requires seq", got(guest2, "e2ee-epoch").length === 0);
-  await send(h2.room, host2, { type: "e2ee-epoch", to: guest2.att.id, epoch: 7, seq: 1,
-    iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
+  await send(h2.room, host2, await epochMsg(host2, guest2.att.id, 7, 1));
   check("epoch relay with seq in e2ee room", got(guest2, "e2ee-epoch").length === 1);
   const plain = addSocket(h2, "ep2-plain");
   await join(h2.room, plain, { e2eePub: pub("ep2px"), e2eeCapable: false, e2eePlain: true });
@@ -821,13 +865,13 @@ check("language switch refreshes dynamic labels + bidi plaintext",
   const h = makeRoom();
   const host = addSocket(h, "def-host");
   // بدون هیچ تنظیمی: اتاق تازه باید رمزنگاری روشن و خصوصی باشد
-  await send(h.room, host, { type: "join", name: "میزبان",
-    e2eePub: pub("defhx"), e2eeCapable: true });
+  await send(h.room, host, await signJoin({ type: "join", name: "میزبان",
+    e2eePub: pub("defhx"), e2eeCapable: true }));
   const welcome = got(host, "welcome")[0];
   check("new room e2ee on by default", !!welcome && welcome.settings.e2ee === true);
   const guest = addSocket(h, "def-guest");
-  await send(h.room, guest, { type: "join", name: "مهمان",
-    e2eePub: pub("defgx"), e2eeCapable: true });
+  await send(h.room, guest, await signJoin({ type: "join", name: "مهمان",
+    e2eePub: pub("defgx"), e2eeCapable: true }));
   check("default room guest waits for host approval", got(guest, "pending").length === 1);
   // غیرمیزبان نمی‌تواند رمزنگاری را عوض کند
   await send(h.room, guest, { type: "settings", settings: { e2ee: false } });
@@ -884,9 +928,8 @@ check("language switch refreshes dynamic labels + bidi plaintext",
     e2eePub: pub("flhx"), e2eeCapable: true });
   const guest = addSocket(h, "flood-guest");
   await join(h.room, guest, { name: "مهمان", e2eePub: pub("flgx"), e2eeCapable: true });
-  await Promise.all(Array.from({ length: 200 }, (_, i) =>
-    send(h.room, host, { type: "e2ee-epoch", to: guest.att.id, epoch: 1, seq: i + 1,
-      iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" })));
+  await Promise.all(Array.from({ length: 200 }, async (_, i) =>
+    send(h.room, host, await epochMsg(host, guest.att.id, 1, i + 1))));
   check("concurrent epoch flood capped at 120",
     got(guest, "e2ee-epoch").length === 120);
 }
@@ -1141,12 +1184,13 @@ check("i18n rerenders chat/status/dynamic hints",
   src.includes("function rerenderChatLang()") && src.includes("lastStatusKey") &&
   src.includes("div.dataset.plainBadge") && src.includes("passwordHintKey") &&
   src.includes('emptyDiv.dataset.i18n = "chatEmpty"'));
-check("epoch seq reserved synchronously + distributor rechecked",
-  src.includes("epochSeqIn[msg.from] = msg.seq;\n  if (!(await verifyPeerPub") &&
+check("epoch sig verified before seq reserve + distributor rechecked",
+  src.indexOf("KhrasE2EE.verifyIdentity(sender.identityPub, msg.sig") <
+    src.indexOf("epochSeqIn[msg.from] = msg.seq;") &&
   src.includes("distributorId() === msg.from"));
 check("rotate single-flight wrap-then-commit",
   src.includes("rotateInFlight") && src.includes("wrappedAll") &&
-  src.indexOf("wrappedAll.push") < src.indexOf("setEpochEverywhere(epochId, epochKey);\n    var seq"));
+  src.indexOf("wrappedAll.push") < src.indexOf("setEpochEverywhere(epochId, epochKey);\n    epochSeqOut = seq;"));
 check("screen double-click guard + stale publish dropped",
   src.includes("screenBusy") && src.includes("screenStream !== stream"));
 check("audio-only restart does not republish video/screen",

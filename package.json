@@ -22,7 +22,7 @@
   "scripts": {
     "deploy": "npx wrangler deploy",
     "setup": "./setup.sh",
-    "test": "node test/bot.mjs && node test/e2ee.mjs && node test/password.mjs && node test/audit.mjs && ./setup.sh --self-test"
+    "test": "node test/bot.mjs && node test/e2ee.mjs && node test/identity.mjs && node test/password.mjs && node test/audit.mjs && ./setup.sh --self-test"
   },
   "type": "module",
   "engines": {
