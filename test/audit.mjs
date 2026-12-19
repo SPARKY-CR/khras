@@ -889,6 +889,15 @@ check("landscape labels, usage hide 44, pip clamp reserve",
   && src.includes("innerHeight - h - 156"));
 check("language switch refreshes dynamic labels + bidi plaintext",
   src.includes("renderPeople();") && src.includes("unicode-bidi:plaintext"));
+check("lobby declutter: join-by-code collapsed behind link when arrived with room",
+  src.includes('id="codeToggle"') && src.includes('data-i18n="otherRoom"')
+  && src.includes('otherRoom: "اتاق دیگه‌ای داری؟"')
+  && src.includes('otherRoom: "Have another room?"')
+  && src.includes('classList.add("arrived-room")')
+  && src.includes("html.arrived-room #joinByCode { display:none; }")
+  && src.includes("html.arrived-room.code-open #joinByCode { display:flex; }")
+  && src.includes('classList.add("code-open")')
+  && src.includes('aria-controls="joinByCode"'));
 
 
 // (14) رمزنگاری پیش‌فرض روشن + کلید جلوی چشم + تغییر وسط تماس توسط میزبان

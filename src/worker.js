@@ -2831,6 +2831,7 @@ const PAGE = `<!doctype html>
       <input id="name" data-i18n-ph="namePh" placeholder="اسمت (اختیاری)" maxlength="24" autocomplete="name" enterkeyhint="go">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
       <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button></p>
+      <button type="button" id="codeToggle" aria-expanded="false" aria-controls="joinByCode"><span data-i18n="otherRoom">اتاق دیگه‌ای داری؟</span></button>
       <div id="joinByCode">
         <input id="codeInput" data-i18n-ph="codePh" placeholder="کد اتاق یا لینک دعوت" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr">
         <button type="button" id="codeJoinBtn"><span data-i18n="joinByCode">ورود با کد</span></button>
@@ -2989,7 +2990,10 @@ const PAGE = `<!doctype html>
 </body>
 </html>`;
 
-const BOOT_JS = `try{if(localStorage.getItem("tamas-lang")==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}`;
+// boot پیش از نقاشی صفحه اجرا می‌شود: زبان ذخیره‌شده و «با لینک اتاق آمده»
+// (در آن حالت ورود با کد پشت لینک کوچک جمع است تا لابی خلوت بماند).
+const BOOT_JS = `try{if(localStorage.getItem("tamas-lang")==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}
+try{var r=new URLSearchParams(location.search).get("room");if(r&&/^[A-Za-z0-9-]{10,32}$/.test(r))document.documentElement.classList.add("arrived-room");}catch(e){}`;
 const APP_JS = `
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
@@ -2998,7 +3002,7 @@ var STRINGS = {
     title: "خراس — اتاق تماس گروهی", appName: "خراس", tagline: "اتاق تماس گروهی خودمون",
         namePh: "اسمت (اختیاری)", joinBtn: "ورود به تماس", guest: "مهمان", you: "تو",
     roomCode: "کد اتاق", copyCode: "کپی کد اتاق", copied: "کپی شد",
-    joinByCode: "ورود با کد", codePh: "کد اتاق یا لینک دعوت",
+    joinByCode: "ورود با کد", codePh: "کد اتاق یا لینک دعوت", otherRoom: "اتاق دیگه‌ای داری؟",
     codeInvalid: "این کد درست نیست؛ کد اتاق رو کامل وارد کن یا لینک دعوت رو بچسبون.",
     codeSame: "الان توی همین اتاقی.",
     mic: "میکروفون", camera: "دوربین", share: "لینک اتاق", leave: "قطع تماس",
@@ -3123,7 +3127,7 @@ var STRINGS = {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
         namePh: "Your name (optional)", joinBtn: "Join call", guest: "Guest", you: "you",
     roomCode: "Room code", copyCode: "Copy room code", copied: "Copied",
-    joinByCode: "Join by code", codePh: "Room code or invite link",
+    joinByCode: "Join by code", codePh: "Room code or invite link", otherRoom: "Have another room?",
     codeInvalid: "That code is not valid; enter the full room code or paste the invite link.",
     codeSame: "You are already in this room.",
     mic: "Microphone", camera: "Camera", share: "Room link", leave: "Leave call",
@@ -3397,6 +3401,11 @@ function joinByCode() {
   if (n) { try { localStorage.setItem("tamas-name", n); } catch (e) {} }
   location.href = location.pathname + "?room=" + encodeURIComponent(code);
 }
+$("codeToggle").addEventListener("click", function () {
+  document.documentElement.classList.add("code-open");
+  $("codeToggle").setAttribute("aria-expanded", "true");
+  $("codeInput").focus();
+});
 $("codeJoinBtn").addEventListener("click", joinByCode);
 $("codeInput").addEventListener("keydown", function (e) {
   if (e.key === "Enter") { e.preventDefault(); joinByCode(); }
@@ -6205,6 +6214,16 @@ const APP_CSS = `
   #roomHint .chip .copyIcon svg { width:15px; height:15px; }
   #roomHint .chip b { color:var(--amber); letter-spacing:2px; font-size:14px;
              font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; direction:ltr; }
+  /* با لینک اتاق آمده‌ای: ورود با کد پشت لینک کوچک است؛ صفحه‌ی اصلی کامل دیده می‌شود */
+  #codeToggle { display:none; align-self:center; background:none; border:0;
+             padding:6px 14px; min-height:44px; color:var(--mist);
+             font-size:13.5px; font-weight:700; font-family:inherit; cursor:pointer;
+             text-decoration:underline; text-underline-offset:4px;
+             text-shadow:0 1px 8px rgba(0,0,0,.9); }
+  html.arrived-room #codeToggle { display:block; }
+  html.arrived-room #joinByCode { display:none; }
+  html.arrived-room.code-open #codeToggle { display:none; }
+  html.arrived-room.code-open #joinByCode { display:flex; }
   #joinByCode { display:flex; gap:9px; }
   #codeInput { flex:1; min-width:0; padding:12px 16px; font-size:15px; letter-spacing:1px; }
   #codeInput::placeholder { letter-spacing:0; font-size:14px; }
