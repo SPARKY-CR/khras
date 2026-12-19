@@ -15,14 +15,14 @@
       }
     }
   },
-  "description": "Khras — free group audio/video calls on Cloudflare Workers + Realtime SFU",
+  "description": "Khras \u2014 free group audio/video calls on Cloudflare Workers + Realtime SFU",
   "license": "MIT",
   "name": "khras",
   "private": true,
   "scripts": {
     "deploy": "npx wrangler deploy",
     "setup": "./setup.sh",
-    "test": "node test/bot.mjs && node test/e2ee.mjs && node test/identity.mjs && node test/password.mjs && node test/audit.mjs && ./setup.sh --self-test"
+    "test": "node test/bot.mjs && node test/e2ee.mjs && node test/identity.mjs && node test/password.mjs && node test/host-settings.mjs && node test/sfu.mjs && node test/claude-fixes.mjs && node test/audit.mjs && ./setup.sh --self-test"
   },
   "type": "module",
   "engines": {

@@ -50,7 +50,9 @@ function client(room, name, settings) {
   });
 }
 async function join(room, name, settings) {
-  const c = await client(room, name, settings);
+  // پیش‌فرض محصول رمزنگاری روشن/خصوصی است؛ این تست پروتکل تنظیمات است
+  // و صریح اتاق باز می‌خواهد مگر خودش بگوید.
+  const c = await client(room, name, Object.assign({ e2ee: false }, settings || {}));
   await c.waitFor((m) => m.type === "welcome" || m.type === "locked" || m.type === "full");
   return c;
 }

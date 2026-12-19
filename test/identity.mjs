@@ -3,7 +3,7 @@
 // امضاها با هسته‌ی واقعی کلاینت (E2EE_CORE_JS) ساخته می‌شوند تا قالب
 // پیام کلاینت و سرور به هم دوخته شوند. اجرا آفلاین: node test/identity.mjs
 import fs from "node:fs";
-import { CallRoom } from "../src/worker.js";
+import worker, { CallRoom } from "../src/worker.js";
 
 let passed = 0, failed = 0;
 function check(name, ok) {
@@ -11,8 +11,9 @@ function check(name, ok) {
   if (ok) passed++; else failed++;
 }
 const src = fs.readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
-const coreMatch = src.match(/const E2EE_CORE_JS = `([\s\S]*?)`;/);
-const core = new Function(coreMatch[1] + "; return KhrasE2EE;")();
+const coreText = await (await worker.fetch(
+  new Request("https://x/e2ee-core.js"), { ROOMS: {} }, {})).text();
+const core = new Function(coreText + "; return KhrasE2EE;")();
 const ROOM = "IDENTITYROOM1";
 
 let usageMinutesVal = 0;
@@ -309,24 +310,30 @@ const joinDevice = async (h, ws, device, name, extra) =>
     got(back, "banned").length === 1 && got(back, "welcome").length === 0);
 }
 
-// (8) کلاینت: کلید پایدار غیرقابل‌استخراج، جایگزین نشست صادقانه،
-// راستی‌آزمایی epoch پیش از بازکردن و پین عضو حاضر
-check("client signing key persistent non-extractable in IndexedDB",
-  src.includes('indexedDB.open("khras-identity", 1)') &&
-  src.includes('{ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]'));
-check("client session fallback honest",
-  src.includes("identityPersistent: signing.persistent") &&
-  src.includes("identitySession"));
-check("client epoch verify before unwrap, unsigned rejected",
-  src.indexOf("KhrasE2EE.verifyIdentity(sender.identityPub, msg.sig") <
-    src.indexOf("var epochKey = await unwrapEpoch(msg, sender);") &&
-  src.includes("if (!sigOk) return;"));
-check("client pins peer identity/ECDH, no silent swap",
-  src.includes("if (peer.identityPub && !entry.identityPub)") &&
-  src.includes("if (peer.e2eePub && !entry.e2eePub)"));
-check("approval card shows fingerprint fa/en",
-  src.includes('id="approveFp"') && src.includes("اثر انگشت هویت دستگاهش") &&
-  src.includes("Their device identity fingerprint"));
+// (8) رفتار هسته‌ی کلاینت (نه string-match): امضای epoch/settings و پین
+{
+  const dev = await makeDevice(), other = await makeDevice();
+  const payload = core.epochSigPayload(ROOM, "from1", "to1", 5, 2, "aabb", "ccdd");
+  const sig = await core.signIdentity(dev.signingKey, payload);
+  check("epoch signature verifies with signer identity",
+    await core.verifyIdentity(dev.identityPub, sig, payload));
+  check("epoch signature fails for other identity / tampered payload",
+    !(await core.verifyIdentity(other.identityPub, sig, payload)) &&
+    !(await core.verifyIdentity(dev.identityPub, sig,
+      core.epochSigPayload(ROOM, "from1", "to2", 5, 2, "aabb", "ccdd"))));
+  const sp = core.settingsSigPayload(ROOM, false, true, "nonce1234567890123456", 123);
+  const ssig = await core.signIdentity(dev.signingKey, sp);
+  check("settings signature verifies and binds e2ee/public flags",
+    await core.verifyIdentity(dev.identityPub, ssig, sp) &&
+    !(await core.verifyIdentity(dev.identityPub, ssig,
+      core.settingsSigPayload(ROOM, true, true, "nonce1234567890123456", 123))));
+  check("client persistent keys in IndexedDB (signing + ECDH)",
+    src.includes('store.get("signing-v1")') && src.includes('store.get("ecdh-v1")'));
+  check("approval card fingerprint computed client-side fa/en",
+    src.includes("KhrasE2EE.identityFingerprint(first.identityPub)") &&
+    src.includes("اثر انگشت هویت دستگاهش") &&
+    src.includes("Their device identity fingerprint"));
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

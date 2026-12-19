@@ -36,7 +36,8 @@ const NONCE_RE = /^[A-Za-z0-9_-]{22}$/; // نانس ورود: ۱۶ بایت base
 const JOIN_SIG_WINDOW_MS = 10 * 60 * 1000; // پنجره‌ی تازگی امضای ورود (اختلاف ساعت گوشی)
 const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_PENDING = 8;
-const MAX_PENDING_PER_SOURCE = 3; // یک منبع صف تأیید را پر نمی‌کند (خانواده‌ی پشت یک IP جا دارد)
+const MAX_PENDING_PER_SOURCE = 3;
+const IDLE_NO_MEDIA_MS = 30 * 60 * 1000; // عضو بی‌رسانه‌ی نیم‌ساعته بسته می‌شود // یک منبع صف تأیید را پر نمی‌کند (خانواده‌ی پشت یک IP جا دارد)
 const REACTIONS = ["❤️", "👍", "👏", "😂", "🎉"];
 const SLOTS = { audio: "audio", video: "video", screen: "video" };
 const DEFAULT_SETTINGS = { locked: false, maxPeers: MAX_PEERS, chatOn: true, e2ee: true, publicRoom: false, hasPassword: false };
@@ -60,7 +61,7 @@ function sanitizeSettings(raw, base) {
 
 const SEC_HEADERS = {
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    "default-src 'self'; script-src 'self'; style-src 'self'; " +
     "font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; " +
     "connect-src 'self' https://rtc.live.cloudflare.com; worker-src 'self'; " +
     "manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
@@ -147,7 +148,7 @@ async function sha256Hex(text) {
 async function pubKeyFingerprint(pubKey) {
   if (!pubKey) return null;
   const hex = await sha256Hex("khras-key:" + pubKey);
-  return hex.slice(0, 12).match(/.{1,4}/g).join("-");
+  return hex.slice(0, 24).match(/.{1,4}/g).join("-");
 }
 // --- هویت امضاشده‌ی دستگاه ---
 // کلید امضای ECDSA پایدار هر دستگاه، کلید ECDH نشست را امضا می‌کند تا سرور
@@ -170,7 +171,11 @@ function b64uDecodeBytes(text) {
 async function identityFingerprint(identityKey) {
   if (!identityKey) return null;
   const hex = await sha256Hex("khras-id:" + identityKey);
-  return hex.slice(0, 12).match(/.{1,4}/g).join("-");
+  return hex.slice(0, 24).match(/.{1,4}/g).join("-");
+}
+function settingsSigPayload(room, e2ee, publicRoom, nonce, ts) {
+  return "khras-settings-v1\n" + room + "\n" + (e2ee ? "1" : "0") + "\n" +
+    (publicRoom ? "1" : "0") + "\n" + nonce + "\n" + ts;
 }
 function joinSigPayload(room, name, pubKey, nonce, ts) {
   return "khras-join-v1\n" + room + "\n" + name + "\n" + pubKey + "\n" + nonce + "\n" + ts;
@@ -189,6 +194,15 @@ async function verifyIdentitySig(identityPub, sig, payload) {
       b64uDecodeBytes(sig), new TextEncoder().encode(payload));
   } catch (e) { return false; }
 }
+// کلید اشتراک در attachment هش کوتاه است تا اتاق ۸نفره زیر سقف بماند.
+function subKeyHash(text) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    h1 = Math.imul(h1 ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    h2 = Math.imul(h2 + text.charCodeAt(i), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
 function randomTokenHex() {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 }
@@ -201,6 +215,11 @@ export class CallRoom {
     this._unjoinedReserved = 0;    // جای رزروشده پیش از await هش IP
     this._closedHandled = new Set();
     this._leftBroadcast = new Set();
+    // شمارنده‌های نرخ در حافظه‌ی DO می‌مانند، نه در attachment سوکت:
+    // آرایه‌های زمان در attachment سقف ۲KB را در اتاق ۸نفره می‌شکنند.
+    // با خواب/تخلیه‌ی DO صفر می‌شوند؛ سقف‌ها کوتاه‌مدت‌اند و این مبادله
+    // آگاهانه است تا اتاق پر اصلاً کار کند.
+    this._rates = new Map();
   }
 
   // عملیات حساس اتاق یکی‌یکی اجرا می‌شوند؛ await وسط کار، نفر دوم را
@@ -209,6 +228,23 @@ export class CallRoom {
     const run = this._lock.then(fn, fn);
     this._lock = run.then(() => {}, () => {});
     return run;
+  }
+
+  // نوشتن attachment با فشرده‌سازی: فیلدهای نرخ/شمارنده‌ی تکراری حذف و
+  // trackها بدون نام بازسازی‌پذیر ذخیره می‌شوند تا زیر سقف ۲KB بماند.
+  setAtt(ws, obj) {
+    const out = {};
+    for (const [k, v] of Object.entries(obj || {})) {
+      if (k.endsWith("Times") || k.endsWith("Count") || v === undefined) continue;
+      out[k] = v;
+    }
+    if (Array.isArray(out.tracks)) {
+      out.tracks = out.tracks.slice(0, 4).map((t) => ({ mid: t.mid, slot: t.slot }));
+    }
+    if (Array.isArray(out.subscribed)) out.subscribed = out.subscribed.slice(0, 24);
+    if (Array.isArray(out.subMids)) out.subMids = out.subMids.slice(0, 24);
+    ws.serializeAttachment(out);
+    return out;
   }
 
   peers() {
@@ -237,6 +273,9 @@ export class CallRoom {
              e2eeFp: att.e2eeFp || null,
              identityPub: att.identityPub || null,
              identityFp: att.identityFp || null,
+             identitySig: att.identitySig || null,
+             identityNonce: att.identityNonce || null,
+             identityTs: att.identityTs || null,
              e2eePlain: !!att.e2eePlain, e2eeCapable: !!att.e2eeCapable,
              joinedAt: att.joinedAt || 0 };
   }
@@ -274,7 +313,10 @@ export class CallRoom {
       id: att.id,
       name: att.name,
       sessionId: att.sessionId || null,
-      tracks: att.tracks || [],
+      tracks: (att.tracks || []).map((t) => ({
+        mid: t.mid, slot: t.slot, kind: SLOTS[t.slot] || "video",
+        trackName: att.id + "-" + t.slot,
+      })),
       host: !!att.host,
       handUp: !!att.handUp,
       joinedAt: att.joinedAt || 0,
@@ -283,6 +325,9 @@ export class CallRoom {
       e2eeFp: att.e2eeFp || null,
       identityPub: att.identityPub || null,
       identityFp: att.identityFp || null,
+      identitySig: att.identitySig || null,
+      identityNonce: att.identityNonce || null,
+      identityTs: att.identityTs || null,
       e2eePlain: !!att.e2eePlain,
       e2eeCapable: !!att.e2eeCapable,
       state: att.state || {},
@@ -483,7 +528,7 @@ export class CallRoom {
   // (قفل/رمز/تأییدها/ممنوع‌ها) به اتاق بعدی نرسد.
   async resetRoomState() {
     for (const key of ["settings", "hostId", "locked", "chat", "pwHash",
-                       "pwAttempts", "approvedPubs", "approvedPlain", "approvedIdentity", "resumeHashes", "banned", "rejectCooldown"]) {
+                       "pwAttempts", "approvedPubs", "approvedPlain", "approvedIdentity", "resumeHashes", "banned", "rejectCooldown", "hostIdentity", "hostPub"]) {
       await this.ctx.storage.delete(key);
     }
   }
@@ -531,13 +576,21 @@ export class CallRoom {
     for (const x of list) {
       const shouldHost = x.att.id === host.att.id;
       if (!!x.att.host !== shouldHost) {
-        x.ws.serializeAttachment(Object.assign({}, x.att, { host: shouldHost }));
+        this.setAtt(x.ws, Object.assign({}, x.att, { host: shouldHost }));
         if (shouldHost) host = { ws: x.ws, att: Object.assign({}, x.att, { host: true }) };
         changed = true;
       }
     }
     if (changed) {
       await this.ctx.storage.put("hostId", host.att.id);
+      if (host.att.identityPub) {
+        await this.ctx.storage.put("hostIdentity",
+          host.att.identityPub.x + "." + host.att.identityPub.y);
+      }
+      if (host.att.e2eePub) {
+        await this.ctx.storage.put("hostPub",
+          host.att.e2eePub.x + "." + host.att.e2eePub.y);
+      }
       this.broadcast({ type: "host-changed", hostId: host.att.id, name: host.att.name });
       await this.notifyHostQueue();
       await this.sendUsageToHost();
@@ -672,8 +725,11 @@ export class CallRoom {
   // بستن trackهای SFU نفر اخراج‌شده (بهترین تلاش؛ PUT tracks/close با force
   // بدون مذاکره‌ی SDP جریان را قطع می‌کند). شکستش اخراج را برنمی‌گرداند.
   async closeSfuTracks(att) {
-    const mids = (att.tracks || []).map((t) => t && t.mid)
-      .filter((m) => typeof m === "string" && m);
+    // هم trackهای منتشرشده و هم اشتراک‌های ورودی همین session بسته می‌شوند
+    // تا نفر اخراج‌شده/رفته دیگر رسانه‌ی بقیه را نگیرد.
+    const mids = [...new Set((att.tracks || []).map((t) => t && t.mid)
+      .concat(Array.isArray(att.subMids) ? att.subMids : [])
+      .filter((m) => typeof m === "string" && m))];
     if (!att.sessionId || !mids.length || !this.env.SFU_APP_ID || !this.env.SFU_APP_SECRET) return;
     try {
       await sfuCall(this.env, "/sessions/" + att.sessionId + "/tracks/close", "PUT", {
@@ -710,12 +766,12 @@ export class CallRoom {
   async accruePeer(ws, minMs) {
     const fresh = ws.deserializeAttachment();
     if (!fresh || !fresh.lastAccrue || fresh.name === null || fresh.pending ||
-        this._closedHandled.has(fresh.id)) return 0;
+        !fresh.media || this._closedHandled.has(fresh.id)) return 0;
     const now = Date.now();
     const elapsed = now - fresh.lastAccrue;
     if (elapsed <= 0 || (minMs && elapsed < minMs)) return 0;
     const minutes = elapsed / 60000;
-    ws.serializeAttachment(Object.assign({}, fresh, { lastAccrue: now }));
+    this.setAtt(ws, Object.assign({}, fresh, { lastAccrue: now }));
     await this.accrue(minutes);
     return minutes;
   }
@@ -827,36 +883,27 @@ export class CallRoom {
       const save = (patch) => {
         const base = entry.ws.deserializeAttachment() || att;
         const mine = Object.assign({}, base, patch);
-        entry.ws.serializeAttachment(mine);
+        this.setAtt(entry.ws, mine);
         return mine;
       };
 
       // سقف‌ها پنجره‌ای‌اند نه مادام‌العمر: تماس طولانی با چند بازسازی
       // اتصال (تغییر شبکه/رمزنگاری) نباید برای همیشه از ICE/session بیفتد؛
       // سقف هر منبع در Worker پشتوانه‌ی سوءاستفاده از TURN است.
-      const windowed = (field, limit, windowMs) => {
-        const now = Date.now();
-        const times = (Array.isArray(att[field]) ? att[field] : [])
-          .filter((t) => typeof t === "number" && now - t < windowMs);
-        if (times.length >= limit) return null;
-        times.push(now);
-        return times;
-      };
-      const failWindow = (field) => {
-        const now = Date.now();
-        return (Array.isArray(att[field]) ? att[field] : [])
-          .filter((t) => typeof t === "number" && now - t < 600000);
-      };
+      const failWindow = (field) => this.rateWindow(att, field, 600000);
+      // بازسازی اتصال با هر toggle رمزنگاری یک session+ICE می‌خورد؛ سقف‌ها
+      // آن‌قدر جا دارند که چند toggle پشت‌سرهم تماس را نشکند و کلاینت هم
+      // روی 429 با پس‌رفت دوباره تلاش می‌کند.
       if (body.action === "ice") {
-        const iceTimes = windowed("iceTimes", 6, 600000);
-        if (!iceTimes) return json({ ok: false, error: "ice-cap" }, 429);
-        save({ iceTimes, iceCount: iceTimes.length });
+        if (!this.rateOk(att, "iceTimes", 20, 600000)) {
+          return json({ ok: false, error: "ice-cap" }, 429);
+        }
         return json({ ok: true });
       }
       if (body.action === "session") {
-        const sessionTimes = windowed("sessionTimes", 3, 600000);
-        if (!sessionTimes) return json({ ok: false, error: "session-cap" }, 429);
-        save({ sessionTimes, sessionCount: sessionTimes.length });
+        if (!this.rateOk(att, "sessionTimes", 10, 600000)) {
+          return json({ ok: false, error: "session-cap" }, 429);
+        }
         return json({ ok: true });
       }
       if (body.action === "register-session") {
@@ -866,7 +913,7 @@ export class CallRoom {
         }
         // session تازه‌ی SFU به همین نفر و همین اتاق قفل می‌شود.
         save({ sessionId: body.sessionId, tracks: [],
-               subscribed: [], subCount: 0 });
+               subscribed: [], subMids: [], media: false });
         return json({ ok: true });
       }
       if (body.action === "publish") {
@@ -897,9 +944,9 @@ export class CallRoom {
         if ((att.tracks || []).length + fresh > 4) return json({ ok: false, error: "track-cap" }, 429);
         // سقف انتشار تکراری: حداکثر ۲۰ فراخوانی publish در دقیقه برای هر نفر
         // (جدا از سقف ۴ track هم‌زمان).
-        const publishTimes = this.rateOk(att, "publishTimes", 20, 60000);
-        if (!publishTimes) return json({ ok: false, error: "publish-cap" }, 429);
-        save({ publishTimes });
+        if (!this.rateOk(att, "publishTimes", 20, 60000)) {
+          return json({ ok: false, error: "publish-cap" }, 429);
+        }
         return json({ ok: true, tracks });
       }
       if (body.action === "published-record") {
@@ -910,14 +957,14 @@ export class CallRoom {
         for (const t of (Array.isArray(body.tracks) ? body.tracks : [])) {
           if (t && SLOTS[t.slot] && t.trackName === att.id + "-" + t.slot &&
               typeof t.mid === "string" && /^[A-Za-z0-9_-]{1,8}$/.test(t.mid)) {
-            bySlot.set(t.slot, { trackName: t.trackName, kind: SLOTS[t.slot],
-                                 slot: t.slot, mid: t.mid });
+            bySlot.set(t.slot, { slot: t.slot, mid: t.mid });
           }
         }
         const incoming = [...bySlot.values()];
         const merged = (att.tracks || []).filter(
           (t) => !incoming.some((x) => x.slot === t.slot)).concat(incoming).slice(0, 4);
-        const mine = save({ tracks: merged });
+        const mine = save({ tracks: merged, media: merged.length > 0,
+          lastAccrue: att.media ? att.lastAccrue : Date.now() });
         this.broadcast({ type: "peer-published", peer: this.publicPeer(mine) }, att.id);
         return json({ ok: true });
       }
@@ -937,7 +984,7 @@ export class CallRoom {
         for (const t of req) {
           const owner = this.peers().find((p) => p.att.id !== att.id &&
             p.att.sessionId && p.att.sessionId === t.sessionId &&
-            (p.att.tracks || []).some((x) => x.trackName === t.trackName));
+            (p.att.tracks || []).some((x) => p.att.id + "-" + x.slot === t.trackName));
           if (!owner) return json({ ok: false, error: "track-not-in-room" }, 403);
         }
         // اشتراک‌های کهنه (نفر رفته یا session عوض شده) هرس می‌شوند تا سقف
@@ -945,7 +992,9 @@ export class CallRoom {
         const liveKeys = new Set();
         for (const p of this.peers()) {
           if (p.att.id === att.id || !p.att.sessionId) continue;
-          for (const x of (p.att.tracks || [])) liveKeys.add(p.att.sessionId + "|" + x.trackName);
+          for (const x of (p.att.tracks || [])) {
+            liveKeys.add(subKeyHash(p.att.sessionId + "|" + p.att.id + "-" + x.slot));
+          }
         }
         const subscribed = (Array.isArray(att.subscribed) ? att.subscribed : [])
           .filter((k) => liveKeys.has(k));
@@ -953,7 +1002,7 @@ export class CallRoom {
         const seen = new Set(subscribed);
         const fresh = [];
         for (const t of req) {
-          const key = t.sessionId + "|" + t.trackName;
+          const key = subKeyHash(t.sessionId + "|" + t.trackName);
           if (seen.has(key)) continue;
           seen.add(key);
           fresh.push({ sessionId: t.sessionId, trackName: t.trackName });
@@ -963,38 +1012,48 @@ export class CallRoom {
           return json({ ok: false, error: "sub-cap" }, 429);
         }
         save({ subscribed: subscribed.concat(
-                 fresh.map((t) => t.sessionId + "|" + t.trackName)),
-               subCount: (att.subCount || 0) + fresh.length });
+                 fresh.map((t) => subKeyHash(t.sessionId + "|" + t.trackName))) });
         return json({ ok: true, tracks: fresh, deduped: fresh.length < req.length });
+      }
+      if (body.action === "subscribe-record") {
+        if (!att.sessionId || body.sessionId !== att.sessionId) {
+          return json({ ok: false, error: "not-your-session" }, 403);
+        }
+        const mids = (Array.isArray(body.mids) ? body.mids : [])
+          .filter((m) => typeof m === "string" && /^[A-Za-z0-9_-]{1,8}$/.test(m))
+          .slice(0, 24);
+        const subMids = [...new Set((Array.isArray(att.subMids) ? att.subMids : [])
+          .concat(mids))].slice(0, 24);
+        save({ subMids, media: subMids.length > 0 || !!att.media,
+          lastAccrue: att.media ? att.lastAccrue : Date.now() });
+        return json({ ok: true });
       }
       // پس‌دادن شمارنده وقتی بالادست (SFU) شکست خورد؛ فقط Worker این را صدا می‌زند.
       if (body.action === "ice-refund") {
-        const iceTimes = (Array.isArray(att.iceTimes) ? att.iceTimes : []).slice(0, -1);
-        save({ iceTimes, iceCount: iceTimes.length });
+        this.rateRefund(att, "iceTimes");
         return json({ ok: true });
       }
       if (body.action === "session-refund") {
-        const sessionTimes = (Array.isArray(att.sessionTimes) ? att.sessionTimes : []).slice(0, -1);
-        save({ sessionTimes, sessionCount: sessionTimes.length });
+        this.rateRefund(att, "sessionTimes");
         return json({ ok: true });
       }
       if (body.action === "subscribe-refund") {
         const n = Math.min(Math.max(Math.floor(Number(body.count)) || 0, 0), 16);
         const drop = new Set(Array.isArray(body.trackKeys)
-          ? body.trackKeys.filter((k) => typeof k === "string").slice(0, 16) : []);
+          ? body.trackKeys.filter((k) => typeof k === "string").slice(0, 16)
+              .map((k) => subKeyHash(k)) : []);
         const subscribed = (Array.isArray(att.subscribed) ? att.subscribed : [])
           .filter((k) => !drop.has(k));
-        save({ subscribed, subCount: Math.max(0, (att.subCount || 0) - Math.max(n, drop.size)) });
+        void n;
+        save({ subscribed });
         return json({ ok: true });
       }
       if (body.action === "publish-failed") {
-        const publishFailTimes = failWindow("publishFailTimes").concat(Date.now());
-        save({ publishFailTimes, publishFailCount: publishFailTimes.length });
+        this.rateRecord(att, "publishFailTimes", 600000);
         return json({ ok: true });
       }
       if (body.action === "renegotiate-failed") {
-        const renegotiateFailTimes = failWindow("renegotiateFailTimes").concat(Date.now());
-        save({ renegotiateFailTimes, renegotiateFailCount: renegotiateFailTimes.length });
+        this.rateRecord(att, "renegotiateFailTimes", 600000);
         return json({ ok: true });
       }
       if (body.action === "renegotiate") {
@@ -1029,14 +1088,12 @@ export class CallRoom {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       const id = crypto.randomUUID(); // شناسه‌ی کامل، بدون بریدن
-      server.serializeAttachment({
+      this.setAtt(server, {
         // src فقط هش IP است (برای سقف تلاش رمز)؛ IP خام نگه داشته/لاگ نمی‌شود.
         // room از مسیر سوکت می‌آید و مبنای امضای ورود است، نه ادعای کلاینت.
         id, src, room: ROOM_RE.test(url.pathname.slice(4)) ? url.pathname.slice(4) : null,
         name: null, token: null, tokenExp: 0, sessionId: null, tracks: [],
         host: false, handUp: false, state: {}, joinedAt: 0, lastAccrue: 0,
-        iceCount: 0, sessionCount: 0, subCount: 0, chatTimes: [], reactTimes: [],
-        handTimes: [], stateTimes: [], pingTimes: [], hostTimes: [],
         deadline: Date.now() + JOIN_TIMEOUT_MS,
       });
       this.ctx.acceptWebSocket(server);
@@ -1059,12 +1116,26 @@ export class CallRoom {
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment();
       if (!att || att.name === null || att.pending || !att.lastAccrue ||
-          this._closedHandled.has(att.id)) continue;
+          !att.media || this._closedHandled.has(att.id)) continue;
       const minutes = (now - att.lastAccrue) / 60000;
       if (minutes > 0) {
-        ws.serializeAttachment(Object.assign({}, att, { lastAccrue: now }));
+        this.setAtt(ws, Object.assign({}, att, { lastAccrue: now }));
         accrued += minutes;
       }
+    }
+    // عضو بی‌رسانه (ربات بیکار/سوکت رهاشده) سقف مصرف را نمی‌خورد و پس از
+    // نیم ساعت بسته می‌شود؛ میزبانِ تنها در انتظار مهمان هم همین‌طور.
+    for (const peer of this.peers()) {
+      if (!peer.att.media && peer.att.joinedAt &&
+          now - peer.att.joinedAt > IDLE_NO_MEDIA_MS) {
+        this._closedHandled.add(peer.att.id);
+        this.send(peer.ws, { type: "idle-timeout" });
+        try { peer.ws.close(1013, "idle"); } catch (e) {}
+        this.broadcast({ type: "peer-left", id: peer.att.id }, peer.att.id);
+      }
+    }
+    if (this.peers().length === 0 && this.pendingList().length) {
+      this.closePendingHostLeft();
     }
     if (accrued > 0) await this.accrue(accrued);
     if (this.peers().length && (await this.usageMinutes()) >= USAGE_CAP_MINUTES) {
@@ -1117,9 +1188,32 @@ export class CallRoom {
 
   rateOk(att, field, limit, windowMs) {
     const now = Date.now();
-    const times = (att[field] || []).filter((t) => now - t < windowMs);
-    if (times.length >= limit) return null;
+    const key = att.id + "|" + field;
+    const times = (this._rates.get(key) || []).filter((t) => now - t < windowMs);
+    if (times.length >= limit) { this._rates.set(key, times); return null; }
     times.push(now);
+    this._rates.set(key, times);
+    if (this._rates.size > 512) {
+      for (const [k, v] of this._rates) {
+        if (!v.length || now - v[v.length - 1] > 3600000) this._rates.delete(k);
+      }
+    }
+    return times;
+  }
+  rateWindow(att, field, windowMs) {
+    const now = Date.now();
+    return (this._rates.get(att.id + "|" + field) || [])
+      .filter((t) => now - t < windowMs);
+  }
+  rateRefund(att, field) {
+    const key = att.id + "|" + field;
+    const times = (this._rates.get(key) || []).slice(0, -1);
+    this._rates.set(key, times);
+    return times;
+  }
+  rateRecord(att, field, windowMs) {
+    const times = this.rateWindow(att, field, windowMs).concat(Date.now());
+    this._rates.set(att.id + "|" + field, times);
     return times;
   }
 
@@ -1133,19 +1227,20 @@ export class CallRoom {
     const lockedTypes = ["join", "approve", "reject", "kick", "transfer-host",
                          "settings", "lock", "set-password", "e2ee-epoch"];
     const knownTypes = lockedTypes.concat(["ping", "chat", "reaction", "hand",
-      "state", "e2ee-epoch", "e2ee-plain"]);
+      "state", "e2ee-epoch", "e2ee-plain", "e2ee-epoch-ack",
+      "e2ee-epoch-request"]);
     if (att0) {
       if (!knownTypes.includes(msg.type)) {
         const unknownTimes = this.rateOk(att0, "unknownTimes", 20, 60000);
         if (!unknownTimes) return;
-        ws.serializeAttachment(Object.assign({}, att0, { unknownTimes }));
+        this.setAtt(ws, Object.assign({}, att0, { unknownTimes }));
         return;
       }
       if (lockedTypes.includes(msg.type)) {
         // سقف پیش از قفل: سیل پیام قفلی صف سریال اتاق را پر نمی‌کند.
         const lockedTimes = this.rateOk(att0, "lockedTimes", 180, 60000);
         if (!lockedTimes) return;
-        ws.serializeAttachment(Object.assign({}, att0, { lockedTimes }));
+        this.setAtt(ws, Object.assign({}, att0, { lockedTimes }));
         // رد سریع بدون صف، جایی که از روی وضعیت سوکت معلوم است.
         if (msg.type !== "join" && att0.name === null) return;
         if (msg.type === "join" && att0.name !== null) return;
@@ -1184,7 +1279,12 @@ export class CallRoom {
       const identityFp = identityKey ? await identityFingerprint(identityKey) : null;
       // «بدون رمزنگاری» را سرور از روی توانایی/کلید تعیین می‌کند، نه فقط ادعای
       // کلاینت: ناتوان یا بی‌کلید صادقانه plain است، حتی اگر plain=false بفرستد.
-      const effectivePlain = !!msg.e2eePlain || !msg.e2eeCapable || !pub;
+      // توانمندِ دارای کلید فقط با رضایت صریح plain می‌شود؛ ادعای تنها
+      // نادیده گرفته می‌شود تا نشان همه بی‌اجازه عوض نشود.
+      const plainConsent = msg.plainConsent === true;
+      const effectivePlain = !msg.e2eeCapable || !pub ||
+        (!!msg.e2eePlain && plainConsent);
+      const capablePlain = effectivePlain && !!msg.e2eeCapable && !!pub;
       const banned = await this.bannedSets();
       if ((pubKey && banned.pubs.has(pubKey)) ||
           (identityKey && banned.ids.has(identityKey)) ||
@@ -1249,6 +1349,20 @@ export class CallRoom {
       // فقط اتاق تازه یا منقضی اجازه‌ی اعمال تنظیمات سازنده را دارد.
       const reuseExisting = isCreator && !!emptySince && !emptyExpired;
       const freshCreator = isCreator && !reuseExisting;
+      // اتاق خصوصیِ خالیِ در پنجره‌ی TTL (میزبان reload/قطع شده): نفر اول
+      // غریبه میزبان نمی‌شود؛ فقط همان هویت میزبان قبلی یا بازگشت معتبر.
+      if (reuseExisting && !resumeOkEarly) {
+        const prevSettings = await this.getSettings();
+        const prevHostIdentity = await this.ctx.storage.get("hostIdentity");
+        const prevHostPub = await this.ctx.storage.get("hostPub");
+        if (prevSettings.e2ee && !prevSettings.publicRoom &&
+            ((prevHostIdentity && identityKey !== prevHostIdentity) ||
+             (!prevHostIdentity && prevHostPub && pubKey !== prevHostPub))) {
+          this.send(ws, { type: "host-away" });
+          ws.close(1013, "host away");
+          return;
+        }
+      }
       // سازنده می‌تواند تنظیمات را پیش از آمدن بقیه از لابی اعمال کند؛
       // تنظیمات ارسالیِ کسی که به اتاق پرشده/محافظت‌شده می‌پیوندد نادیده گرفته می‌شود.
       let settings = freshCreator
@@ -1321,6 +1435,9 @@ export class CallRoom {
       const presentedHash = (typeof msg.resumeToken === "string" && msg.resumeToken)
         ? await sha256Hex(msg.resumeToken.slice(0, 128)) : null;
       const storedSettings = await this.getSettings();
+      const storedHostIdentity = await this.ctx.storage.get("hostIdentity");
+      const storedHostPub = await this.ctx.storage.get("hostPub");
+      const storedEmptySince = await this.ctx.storage.get("emptySince");
       const freshPwHash = await this.ctx.storage.get("pwHash");
       const now = Date.now();
       // ===== بازبینی نهایی + ثبت: از اینجا تا serialize هیچ await نیست =====
@@ -1372,7 +1489,18 @@ export class CallRoom {
       // اتاق رمزنگاری‌شده‌ی خصوصی: تازه‌وارد منتظر تأیید میزبان می‌ماند.
       // بازگشت با کلید تأییدشده فقط با توکن بازگشت معتبر مستقیم است؛
       // ادعای کلید بدون توکن دوباره به صف تأیید می‌رود.
-      const needsApproval = settings.e2ee && !settings.publicRoom && !finalCreator;
+      if (finalCreator && !freshCreator && storedEmptySince &&
+          now - storedEmptySince < EMPTY_ROOM_TTL_MS &&
+          settings.e2ee && !settings.publicRoom && !resumeOkEarly &&
+          ((storedHostIdentity && identityKey !== storedHostIdentity) ||
+           (!storedHostIdentity && storedHostPub && pubKey !== storedHostPub))) {
+        this.send(ws, { type: "host-away" });
+        ws.close(1013, "host away");
+        return;
+      }
+      // توانمندِ plain حتی در اتاق عمومی تأیید میزبان می‌خواهد.
+      const needsApproval = !finalCreator && settings.e2ee &&
+        (!settings.publicRoom || capablePlain);
       const resumeRec = pubKey ? resumeHashes[pubKey] : null;
       const identityPin = pubKey ? approvedIdentity[pubKey] : null;
       const identityOk = identityPin ? identityKey === identityPin : effectivePlain;
@@ -1388,10 +1516,14 @@ export class CallRoom {
           ws.close(1013, "queue full");
           return;
         }
-        ws.serializeAttachment(Object.assign({}, att, {
+        this.setAtt(ws, Object.assign({}, att, {
           name, pending: true, joinedAt: now, deadline: now + 120000,
           e2eePub: pub, e2eeSig: null, e2eeFp: pubFp,
           identityPub, identityFp,
+          identitySig: typeof msg.identitySig === "string" ? msg.identitySig : null,
+          identityNonce: typeof msg.identityNonce === "string" ? msg.identityNonce : null,
+          identityTs: Number.isInteger(msg.identityTs) ? msg.identityTs : null,
+          plainConsent, approved: false,
           e2eePlain: effectivePlain, e2eeCapable: !!msg.e2eeCapable,
         }));
         const hostEntry = this.peers().find((p) => p.att.host);
@@ -1408,14 +1540,20 @@ export class CallRoom {
         e2eeSig: null,
         e2eeFp: pubFp,
         identityPub, identityFp,
+        identitySig: typeof msg.identitySig === "string" ? msg.identitySig : null,
+        identityNonce: typeof msg.identityNonce === "string" ? msg.identityNonce : null,
+        identityTs: Number.isInteger(msg.identityTs) ? msg.identityTs : null,
+        plainConsent, approved: !!(finalCreator || resumeOk),
         e2eePlain: effectivePlain,
         e2eeCapable: !!msg.e2eeCapable,
       });
-      ws.serializeAttachment(mine);
+      this.setAtt(ws, mine);
       // ===== ثبت انجام شد؛ awaitهای بعدی وضعیت حاضرها را عوض نمی‌کنند =====
       await this.ctx.storage.delete("emptySince");
       if (finalCreator) {
         await this.ctx.storage.put("hostId", att.id);
+        if (identityKey) await this.ctx.storage.put("hostIdentity", identityKey);
+        if (pubKey) await this.ctx.storage.put("hostPub", pubKey);
         await this.saveSettings(settings);
       }
       let resumeToken = null;
@@ -1434,7 +1572,7 @@ export class CallRoom {
     if (att.pending) {
       // منتظر تأیید: فقط رضایت «بدون رمزنگاری» یا لغو (بستن سوکت) ممکن است.
       if (msg.type === "e2ee-plain" && !att.e2eePlain) {
-        ws.serializeAttachment(Object.assign({}, att, { e2eePlain: true }));
+        this.setAtt(ws, Object.assign({}, att, { e2eePlain: true, plainConsent: true }));
         await this.notifyHostQueue();
       }
       return;
@@ -1456,7 +1594,7 @@ export class CallRoom {
       if (baseAtt.token && baseAtt.tokenExp && baseAtt.tokenExp > now) {
         patch.tokenExp = now + TOKEN_TTL_MS;
       }
-      ws.serializeAttachment(Object.assign({}, baseAtt, patch));
+      this.setAtt(ws, Object.assign({}, baseAtt, patch));
       await this.withLock(() => this.ensureHost());
       const fresh = ws.deserializeAttachment() || att;
       if (await this.usageCapExceeded()) {
@@ -1502,7 +1640,7 @@ export class CallRoom {
       }
       const times = this.rateOk(att, "chatTimes", 20, 60000);
       if (!times) { this.send(ws, { type: "chat-rate" }); return; }
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att,
         { chatTimes: times }));
       const prior = (await this.ctx.storage.get("chat")) || [];
       // بازپخش همان متن رمز (همان فرستنده/دوره/iv) دوباره در تاریخچه نمی‌نشیند
@@ -1523,7 +1661,7 @@ export class CallRoom {
       if (!REACTIONS.includes(msg.emoji)) return;
       const times = this.rateOk(att, "reactTimes", 30, 60000);
       if (!times) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att,
         { reactTimes: times }));
       this.broadcast({ type: "reaction", from: att.id, name: att.name, emoji: msg.emoji });
       return;
@@ -1533,7 +1671,7 @@ export class CallRoom {
       const handTimes = this.rateOk(att, "handTimes", 30, 60000);
       if (!handTimes) return;
       const up = !!msg.up;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att,
         { handUp: up, handTimes }));
       this.broadcast({ type: "hand", from: att.id, name: att.name, up });
       return;
@@ -1547,7 +1685,7 @@ export class CallRoom {
         micOn: !!s.micOn, camOn: !!s.camOn,
         audioOnly: !!s.audioOnly, sharing: !!s.sharing,
       };
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att,
         { state, stateTimes }));
       this.broadcast({ type: "peer-state", id: att.id, state }, att.id);
       return;
@@ -1557,7 +1695,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       const res = await this.setRoomPassword(
         typeof msg.password === "string" ? msg.password : "");
       if (!res.ok) { this.send(ws, { type: "password-too-short" }); return; }
@@ -1575,7 +1713,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       const target = this.pendingList().find((p) => p.att.id === msg.id);
       if (!target) { await this.notifyHostQueue(); return; }
       if (msg.type === "reject") {
@@ -1635,10 +1773,11 @@ export class CallRoom {
       // ثبت نهایی بدون await بین بازبینی و serialize (قفل اتاق هم برقرار است).
       const approved = Object.assign({}, target.att, {
         e2eePlain: !!target.att.e2eePlain || !target.att.e2eeCapable || !target.att.e2eePub,
+        approved: true,
         pending: false, token: crypto.randomUUID(),
         tokenExp: now + TOKEN_TTL_MS, joinedAt: now, lastAccrue: now, deadline: 0,
       });
-      target.ws.serializeAttachment(approved);
+      this.setAtt(target.ws, approved);
       let resumeToken = null;
       if (approved.e2eePub) resumeToken = await this.issueResumeToken(
         approved.e2eePub, approved.e2eePlain, approved.identityPub || null);
@@ -1658,7 +1797,7 @@ export class CallRoom {
       if (!epochSettings.e2ee || att.e2eePlain || !att.e2eeCapable || !att.e2eePub) return;
       const times = this.rateOk(att, "epochTimes", 120, 60000);
       if (!times) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att,
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att,
         { epochTimes: times }));
       const target = this.peers().find((p) => p.att.id === msg.to);
       if (target && !target.att.e2eePlain && target.att.e2eeCapable && target.att.e2eePub) {
@@ -1670,6 +1809,22 @@ export class CallRoom {
         if (!sigOk) return;
         this.send(target.ws, { type: "e2ee-epoch", from: att.id,
           epoch: msg.epoch >>> 0, seq: msg.seq, iv: msg.iv, ct: msg.ct, sig: msg.sig });
+      }
+      return;
+    }
+
+    // رسید/درخواست دوباره‌ی کلید دوره: سرور فقط به همان عضو می‌رساند.
+    if (msg.type === "e2ee-epoch-ack" || msg.type === "e2ee-epoch-request") {
+      if (typeof msg.to !== "string") return;
+      const st = await this.getSettings();
+      if (!st.e2ee || att.e2eePlain || !att.e2eeCapable || !att.e2eePub) return;
+      if (!this.rateOk(att, "epochAckTimes", 120, 60000)) return;
+      const target = this.peers().find((p) => p.att.id === msg.to);
+      if (target && !target.att.e2eePlain && target.att.e2eeCapable &&
+          target.att.e2eePub) {
+        this.send(target.ws, { type: msg.type, from: att.id,
+          epoch: Number.isInteger(msg.epoch) ? msg.epoch >>> 0 : null,
+          seq: Number.isInteger(msg.seq) ? msg.seq : null });
       }
       return;
     }
@@ -1686,7 +1841,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       const patch = msg.type === "lock" ? { locked: !!msg.locked }
         : (isPlainObject(msg.settings) ? msg.settings : {});
       const before = await this.getSettings();
@@ -1695,51 +1850,69 @@ export class CallRoom {
       if (typeof patch.maxPeers === "number" && Number.isFinite(patch.maxPeers)) {
         patch.maxPeers = Math.max(patch.maxPeers, this.peers().length);
       }
-      // میزبان رمزنگاری را وسط تماس هم می‌تواند روشن/خاموش کند؛ کلاینت‌ها با
-      // دیدن تغییر، اتصال رسانه را از نو می‌سازند تا قفل واقعاً اعمال شود.
-      const settings = await this.saveSettings(
-        sanitizeSettings(Object.assign({}, patch,
-          { hasPassword: before.hasPassword }), before));
+      const candidate = sanitizeSettings(Object.assign({}, patch,
+        { hasPassword: before.hasPassword }), before);
+      const securityChange = candidate.e2ee !== before.e2ee ||
+        candidate.publicRoom !== before.publicRoom;
+      // تغییر امنیتی تنظیمات با هویت میزبان امضا می‌شود؛ سرور می‌سنجد و
+      // امضا را به مهمان‌ها می‌رساند تا خودشان هم مستقل بسنجند.
+      let settingsSig = null;
+      if (securityChange && att.identityPub) {
+        const ts = msg.settingsTs;
+        const sigOk = !!(att.room &&
+          typeof msg.settingsNonce === "string" && NONCE_RE.test(msg.settingsNonce) &&
+          Number.isInteger(ts) && Math.abs(Date.now() - ts) <= JOIN_SIG_WINDOW_MS &&
+          await verifyIdentitySig(att.identityPub, msg.settingsSig,
+            settingsSigPayload(att.room, candidate.e2ee, candidate.publicRoom,
+              msg.settingsNonce, ts)));
+        if (!sigOk) { this.send(ws, { type: "settings-bad" }); return; }
+        settingsSig = { sig: msg.settingsSig, nonce: msg.settingsNonce, ts };
+      }
+      const settings = await this.saveSettings(candidate);
+      const neededApprovalBefore = before.e2ee && !before.publicRoom;
+      const needsApprovalNow = settings.e2ee && !settings.publicRoom;
+      // عضوی که وقتی تأیید لازم نبوده وارد شده، با خصوصی/رمزنگاری‌شدن
+      // اتاق خودکار کلید نمی‌گیرد: به صف تأیید برمی‌گردد و رسانه‌اش بسته
+      // می‌شود تا میزبان صریح تأیید کند. توانمندِ plain هم همین‌طور.
+      if ((needsApprovalNow && !neededApprovalBefore) ||
+          (settings.e2ee && !before.e2ee)) {
+        for (const peer of this.peers()) {
+          if (peer.att.host || peer.att.approved) continue;
+          const capablePlainPeer = peer.att.e2eePlain && peer.att.e2eeCapable &&
+            peer.att.e2eePub;
+          if (!(needsApprovalNow && !neededApprovalBefore) && !capablePlainPeer) {
+            continue;
+          }
+          const demoted = Object.assign({}, peer.att, {
+            pending: true, token: null, tokenExp: 0, sessionId: null,
+            tracks: [], subscribed: [], subMids: [], media: false,
+            deadline: Date.now() + 120000,
+          });
+          this.setAtt(peer.ws, demoted);
+          const closePromise = this.closeSfuTracks(peer.att);
+          if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
+          else await closePromise;
+          this.send(peer.ws, { type: "pending", e2ee: true, reason: "approval-needed" });
+          this.broadcast({ type: "peer-left", id: peer.att.id }, peer.att.id);
+        }
+      }
       if (settings.e2ee && !before.e2ee) {
-        // عضوی که مرورگرش رمزنگاری ندارد یا کلید عمومی نداده، صادقانه
-        // «بدون رمزنگاری» نشان می‌خورد؛ رسانه‌ی بقیه قفل می‌ماند.
         for (const peer of this.peers()) {
           if (peer.att.e2eePlain || !peer.att.e2eeCapable || !peer.att.e2eePub ||
               !peer.att.identityPub) {
             if (!peer.att.e2eePlain) {
-              peer.ws.serializeAttachment(Object.assign({}, peer.att, { e2eePlain: true }));
+              this.setAtt(peer.ws, Object.assign({}, peer.att, { e2eePlain: true }));
             }
             this.broadcast({ type: "e2ee-plain", id: peer.att.id });
           }
         }
       }
-      // عمومی به خصوصی: منتظرها صف می‌شوند و کلید دوره با پیام تنظیمات می‌چرخد
-      // (چرخش را مرورگر میزبان با دیدن تغییر انجام می‌دهد).
-      this.broadcast({ type: "room-settings", settings });
+      this.broadcast({ type: "room-settings", settings,
+        settingsSig, from: att.id });
       this.broadcast({ type: "room-locked", locked: settings.locked });
-      // خصوصی به عمومی (یا خاموش‌شدن رمزنگاری): منتظرها دیگر تأیید نمی‌خواهند
-      // و در صف گیر نمی‌کنند؛ با رعایت ظرفیت و قفل وارد می‌شوند.
-      const neededApprovalBefore = before.e2ee && !before.publicRoom;
-      const needsApprovalNow = settings.e2ee && !settings.publicRoom;
-      if (neededApprovalBefore && !needsApprovalNow && !settings.locked) {
-        for (const pendingPeer of this.pendingList()) {
-          if (this.peers().length >= settings.maxPeers) break;
-          if (pendingPeer.att.deadline && pendingPeer.att.deadline <= Date.now()) continue;
-          const admitted = Object.assign({}, pendingPeer.att, {
-            e2eePlain: !!pendingPeer.att.e2eePlain ||
-              !pendingPeer.att.e2eeCapable || !pendingPeer.att.e2eePub,
-            pending: false, token: crypto.randomUUID(),
-            tokenExp: Date.now() + TOKEN_TTL_MS,
-            joinedAt: Date.now(), lastAccrue: Date.now(), deadline: 0,
-          });
-          pendingPeer.ws.serializeAttachment(admitted);
-          // ورود با عمومی‌شدن اتاق تأیید میزبان نیست و توکن بازگشت نمی‌گیرد؛
-          // اتاق دوباره خصوصی شود، این نفر هم دوباره تأیید می‌خواهد.
-          await this.sendWelcome(pendingPeer.ws, admitted, settings, null);
-          this.broadcast({ type: "peer-joined", peer: this.publicPeer(admitted) }, admitted.id);
-        }
-        await this.notifyHostQueue();
-      }
+      // عمومی‌شدن/خاموش‌شدن رمزنگاری منتظرها را خودکار وارد نمی‌کند؛
+      // میزبان هنوز باید صریح تأیید یا رد کند.
+      await this.notifyHostQueue();
       return;
     }
 
@@ -1750,9 +1923,17 @@ export class CallRoom {
       if (typeof msg.id !== "string" || msg.id === att.id) return;
       const target = this.peers().find((p) => p.att.id === msg.id);
       if (!target) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { host: false, hostTimes }));
-      target.ws.serializeAttachment(Object.assign({}, target.att, { host: true }));
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att, { host: false, hostTimes }));
+      this.setAtt(target.ws, Object.assign({}, target.att, { host: true }));
       await this.ctx.storage.put("hostId", target.att.id);
+      if (target.att.identityPub) {
+        await this.ctx.storage.put("hostIdentity",
+          target.att.identityPub.x + "." + target.att.identityPub.y);
+      }
+      if (target.att.e2eePub) {
+        await this.ctx.storage.put("hostPub",
+          target.att.e2eePub.x + "." + target.att.e2eePub.y);
+      }
       this.broadcast({ type: "host-changed", hostId: target.att.id, name: target.att.name });
       await this.notifyHostQueue();
       await this.sendUsageToHost();
@@ -1763,7 +1944,7 @@ export class CallRoom {
       if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
       const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
       if (!hostTimes) return;
-      ws.serializeAttachment(Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
       if (typeof msg.id !== "string" || msg.id === att.id) return;
       const target = this.peers().find((p) => p.att.id === msg.id) ||
                      this.pendingList().find((p) => p.att.id === msg.id);
@@ -1787,7 +1968,7 @@ export class CallRoom {
       // پیام/API هم‌زمانشان دیگر اثری نداشته باشد.
       for (const victim of victims) {
         this._closedHandled.add(victim.att.id);
-        victim.ws.serializeAttachment(Object.assign({}, victim.att,
+        this.setAtt(victim.ws, Object.assign({}, victim.att,
           { token: null, tokenExp: 0 }));
       }
       for (const victim of victims) {
@@ -1850,7 +2031,7 @@ export class CallRoom {
       await this.scheduleAlarm();
       return;
     }
-    if (att.lastAccrue) {
+    if (att.lastAccrue && att.media) {
       await this.accrue(Math.max(0, (Date.now() - att.lastAccrue) / 60000));
     }
     // قطع رسانه‌ی SFU این نفر روی هر خروج عادی هم انجام می‌شود (نه فقط اخراج).
@@ -2060,6 +2241,11 @@ async function handleApi(request, env, url) {
     const a = await auth("subscribe", { sessionId, tracks: body.tracks });
     if (!a.ok) return json({ error: a.data.error || "forbidden" }, a.status);
     const tracks = Array.isArray(a.data.tracks) ? a.data.tracks : body.tracks.slice(0, 16);
+    const recordSubMids = async (data) => {
+      const mids = (data && Array.isArray(data.tracks) ? data.tracks : [])
+        .map((t) => t && t.mid).filter((m) => typeof m === "string");
+      if (mids.length) await auth("subscribe-record", { sessionId, mids });
+    };
     if (!tracks.length) return json({ tracks: [], deduped: true });
     const r = await sfuCall(env, "/sessions/" + sessionId + "/tracks/new", "POST", {
       tracks: tracks.map((t) => ({
@@ -2079,6 +2265,7 @@ async function handleApi(request, env, url) {
       if (failedKeys.length) {
         await auth("subscribe-refund", { count: failedKeys.length, trackKeys: failedKeys });
       }
+      await recordSubMids({ tracks: r.data.tracks.filter((t) => t && !t.errorCode) });
     }
     return json(r.data || { error: "sfu" }, r.status);
   }
@@ -2148,8 +2335,8 @@ const MANIFEST = JSON.stringify({
 
 // سرویس‌ورکر فقط پوسته‌ی برنامه را کش می‌کند؛ هرگز رسانه یا API را نه.
 const SW_JS = `
-const CACHE = "khras-shell-v3";
-const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png",
+const CACHE = "khras-shell-v4";
+const SHELL = ["/", "/app.js", "/app.css", "/boot.js", "/e2ee-core.js", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png",
   "/fonts/Vazirmatn-FD-Regular.woff2", "/fonts/Vazirmatn-FD-Bold.woff2"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -2220,6 +2407,19 @@ export default {
     if (url.pathname === "/e2ee-core.js" || url.pathname === "/e2ee-worker.js") {
       return new Response(
         url.pathname === "/e2ee-core.js" ? E2EE_CORE_JS : E2EE_CORE_JS + E2EE_WORKER_JS,
+        { headers: withSec({
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-store",
+        }) });
+    }
+    if (url.pathname === "/app.css") {
+      return new Response(APP_CSS, { headers: withSec({
+        "Content-Type": "text/css; charset=utf-8",
+        "Cache-Control": "no-store",
+      }) });
+    }
+    if (url.pathname === "/app.js" || url.pathname === "/boot.js") {
+      return new Response(url.pathname === "/app.js" ? APP_JS : BOOT_JS,
         { headers: withSec({
           "Content-Type": "application/javascript; charset=utf-8",
           "Cache-Control": "no-store",
@@ -2452,11 +2652,60 @@ var KhrasE2EE = (function () {
   // --- هویت امضاشده‌ی دستگاه (ECDSA P-256) ---
   // قالب پیام‌ها با سرور یکی است؛ تست هویت هر دو طرف را به هم می‌دوزد.
   function joinSigPayload(room, name, pubKey, nonce, ts) {
-    return "khras-join-v1\n" + room + "\n" + name + "\n" + pubKey + "\n" + nonce + "\n" + ts;
+    return "khras-join-v1\\n" + room + "\\n" + name + "\\n" + pubKey + "\\n" + nonce + "\\n" + ts;
   }
   function epochSigPayload(room, from, to, epoch, seq, iv, ct) {
-    return "khras-epoch-v1\n" + room + "\n" + from + "\n" + to + "\n" +
-      (epoch >>> 0) + "\n" + seq + "\n" + iv + "\n" + ct;
+    return "khras-epoch-v1\\n" + room + "\\n" + from + "\\n" + to + "\\n" +
+      (epoch >>> 0) + "\\n" + seq + "\\n" + iv + "\\n" + ct;
+  }
+  function settingsSigPayload(room, e2ee, publicRoom, nonce, ts) {
+    return "khras-settings-v1\\n" + room + "\\n" + (e2ee ? "1" : "0") + "\\n" +
+      (publicRoom ? "1" : "0") + "\\n" + nonce + "\\n" + ts;
+  }
+  // بسته‌بندی کلید دوره با AAD کامل (اتاق/فرستنده/گیرنده/دوره/شماره)؛
+  // بسته‌ی جابه‌جا‌شده بین نفرات یا دوره‌ها باز نمی‌شود.
+  function epochWrapAad(ctx) {
+    return utf8("khras-epoch-wrap-v2|" + ctx.room + "|" + ctx.from + "|" +
+      ctx.to + "|" + (ctx.epoch >>> 0) + "|" + ctx.seq);
+  }
+  async function epochWrapKey(privateKey, peerPub, ctx, usage) {
+    var theirPub = await crypto.subtle.importKey("jwk",
+      { kty: "EC", crv: "P-256", x: peerPub.x, y: peerPub.y },
+      { name: "ECDH", namedCurve: "P-256" }, false, []);
+    var shared = await crypto.subtle.deriveBits(
+      { name: "ECDH", public: theirPub }, privateKey, 256);
+    var raw = await hkdf(new Uint8Array(shared),
+      "epoch-wrap-v2:" + ctx.room + ":" + ctx.from + ":" + ctx.to + ":" +
+      (ctx.epoch >>> 0) + ":" + ctx.seq, 16);
+    return crypto.subtle.importKey("raw", raw, "AES-GCM", false, [usage]);
+  }
+  async function wrapEpochKey(privateKey, peerPub, epochKey, ctx) {
+    var key = await epochWrapKey(privateKey, peerPub, ctx, "encrypt");
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv, additionalData: epochWrapAad(ctx) },
+      key, epochKey);
+    return { iv: b64uEncode(iv), ct: b64uEncode(new Uint8Array(ct)) };
+  }
+  async function unwrapEpochKey(privateKey, peerPub, msg, ctx) {
+    var key = await epochWrapKey(privateKey, peerPub, ctx, "decrypt");
+    var pt = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: b64uDecode(msg.iv),
+        additionalData: epochWrapAad(ctx) }, key, b64uDecode(msg.ct));
+    return new Uint8Array(pt);
+  }
+  // کد تأیید اتاق از هویت پایدار همه‌ی اعضای رمزنگاری‌شده: ۶۴ بیت،
+  // چهار گروه چهارحرفی برای خواندن شفاهی.
+  async function roomVerifyCode(room, identityPubs) {
+    var keys = (identityPubs || []).filter(Boolean)
+      .map(function (k) { return k.x + "." + k.y; }).sort();
+    var digest = await crypto.subtle.digest("SHA-256",
+      utf8("khras-verify-v2|" + room + "|" + keys.join("|")));
+    var hex = "";
+    new Uint8Array(digest).forEach(function (b) {
+      hex += b.toString(16).padStart(2, "0");
+    });
+    return hex.slice(0, 16).match(/.{1,4}/g).join("-");
   }
   async function signIdentity(privateKey, payload) {
     var sig = await crypto.subtle.sign(
@@ -2482,12 +2731,15 @@ var KhrasE2EE = (function () {
     new Uint8Array(digest).forEach(function (b) {
       hex += b.toString(16).padStart(2, "0");
     });
-    return hex.slice(0, 12).match(/.{1,4}/g).join("-");
+    return hex.slice(0, 24).match(/.{1,4}/g).join("-");
   }
 
   return {
     b64uEncode: b64uEncode, b64uDecode: b64uDecode, hkdf: hkdf, utf8: utf8,
     joinSigPayload: joinSigPayload, epochSigPayload: epochSigPayload,
+    settingsSigPayload: settingsSigPayload,
+    wrapEpochKey: wrapEpochKey, unwrapEpochKey: unwrapEpochKey,
+    roomVerifyCode: roomVerifyCode,
     signIdentity: signIdentity, verifyIdentity: verifyIdentity,
     identityFingerprint: identityFingerprint,
     setEpoch: setEpoch, currentEpoch: currentEpoch,
@@ -2554,405 +2806,8 @@ const PAGE = `<!doctype html>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<script>try{if(localStorage.getItem("tamas-lang")==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}</script>
-<style>
-  @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-FD-Regular.woff2) format("woff2"); font-weight:400; font-display:swap; }
-  @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-FD-Bold.woff2) format("woff2"); font-weight:600 900; font-display:swap; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  :root { --line:#232323; --foam:#f5f5f5; --mist:#9a9a9a; --amber:#ffb84d; --amber-ink:#3a2403; --red:#ff6b5e; }
-  html[lang="en"] body { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-  body { margin:0; font-family:Vazirmatn,system-ui,Tahoma,sans-serif; color:var(--foam);
-         height:100dvh; overflow:hidden; display:flex; flex-direction:column; background:#000; }
-  header { position:fixed; top:0; inset-inline:0; z-index:20; pointer-events:none;
-           padding:calc(10px + env(safe-area-inset-top)) 16px 34px;
-           display:flex; align-items:center; gap:10px;
-           background:linear-gradient(to bottom, rgba(0,0,0,.72), rgba(0,0,0,0)); }
-  .mark { width:26px; height:26px; position:relative; flex:none; }
-  .mark i { position:absolute; border-radius:50%; border:2.5px solid var(--amber); }
-  .mark i:nth-child(1) { width:12px; height:12px; top:0; inset-inline-start:0; }
-  .mark i:nth-child(2) { width:12px; height:12px; bottom:0; inset-inline-end:0; border-color:#f5f5f5; }
-  .mark i:nth-child(3) { width:5px; height:5px; top:10px; inset-inline-start:10px; background:var(--foam); border:0; }
-  header h1 { font-size:17px; margin:0; letter-spacing:-.5px; text-shadow:0 1px 8px rgba(0,0,0,.8); }
-  header h1 small { display:none; }
-  #status { display:none; margin-inline-start:auto; color:var(--mist); font-size:13px; text-align:end; }
-  body.incall #status { display:block; }
-  #langBtn { flex:none; pointer-events:auto; margin-inline-start:auto; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.18); color:var(--foam);
-             border-radius:999px; padding:7px 14px; font-size:13px; font-weight:700; min-height:44px; }
-  body.incall #langBtn { margin-inline-start:0; }
-  main { flex:1; min-height:0; padding:0; width:100%; display:flex; flex-direction:column; }
-  #joinBox { position:fixed; inset:0; z-index:1; background:#000; }
-  #joinBox[hidden] { display:none; }
-  #joinBox::after { content:""; position:absolute; inset-inline:0; bottom:0; height:46dvh;
-             background:linear-gradient(to top, rgba(0,0,0,.82), rgba(0,0,0,0));
-             pointer-events:none; }
-  input { width:100%; padding:14px 16px; border-radius:999px; border:1px solid rgba(255,255,255,.18);
-          background:rgba(10,10,10,.78); color:var(--foam); font-size:16px; font-family:inherit; outline:none;
-          text-align:center; }
-  input:focus { border-color:var(--amber); }
-  button { border:0; cursor:pointer; font-family:inherit; color:var(--foam);
-           background:#161616; border-radius:999px; padding:13px 20px; font-size:15px; }
-  button:active { transform:scale(.97); }
-  button.primary { background:var(--amber); color:var(--amber-ink); width:100%;
-                   font-weight:800; font-size:16px; padding:15px; border-radius:999px;
-                   display:flex; align-items:center; justify-content:center; gap:9px;
-                   box-shadow:0 10px 30px rgba(0,0,0,.55); }
-  button.primary svg { width:21px; height:21px; }
-  button.primary:disabled { opacity:.55; }
-  #previewWrap { position:absolute; inset:0; overflow:hidden; background:#000; }
-  #preview { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
-  #preview.rear { transform:none; }
-  .flipFab { position:absolute; z-index:30; width:48px; height:48px; padding:0; border-radius:50%;
-             display:flex; align-items:center; justify-content:center; color:var(--amber);
-             background:rgba(10,10,10,.72); border:1.5px solid rgba(255,184,77,.75);
-             box-shadow:0 8px 24px rgba(0,0,0,.6); backdrop-filter:blur(6px); }
-  .flipFab svg { width:24px; height:24px; }
-  .flipFab:disabled { opacity:.55; }
-  /* دکمه‌ی چرخش داخل جریان نوار لابی است تا هیچ‌وقت روی قرص‌ها نیفتد */
-  #lobbyFlipBtn { position:relative; align-self:flex-end; flex:none; width:52px; height:52px; }
-  /* دکمه‌ی چرخش کنار اسم و سمت راست آن است، در همه‌ی حالت‌ها */
-  .tile.local .label .flipFab { position:static; flex:none; width:44px; height:44px; }
-  .tile.local .label .flipFab svg { width:23px; height:23px; }
-  #previewEmpty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-                  background:radial-gradient(circle at 50% 42%, #141414, #000 72%); }
-  #previewEmpty span { width:110px; height:110px; border-radius:50%; border:3px solid var(--amber);
-             background:rgba(255,184,77,.08); display:flex; align-items:center; justify-content:center;
-             font-size:48px; font-weight:800; color:var(--amber); }
-  #lobbyBar { position:absolute; z-index:5; inset-inline:0;
-              bottom:calc(16px + env(safe-area-inset-bottom));
-              width:min(430px, calc(100vw - 28px)); margin:0 auto;
-              display:flex; flex-direction:column; gap:10px; }
-  #lobbyToggles { display:flex; gap:9px; }
-  #lobbyToggles button { flex:1; display:flex; align-items:center; justify-content:center; gap:8px;
-                  padding:12px; border-radius:999px; font-size:14.5px; font-weight:700;
-                  background:rgba(14,14,14,.82); border:1px solid rgba(255,255,255,.16); }
-  #lobbyToggles button.active { border-color:var(--amber); color:var(--amber); background:rgba(58,36,3,.82); }
-  #lobbyToggles button .st { font-size:12px; color:var(--mist); }
-  #lobbyToggles button.active .st { color:var(--amber); }
-  #lobbyE2eeBtn { display:flex; align-items:center; justify-content:center; gap:9px;
-                  padding:13px; border-radius:999px; font-size:15px; font-weight:800;
-                  font-family:inherit; cursor:pointer; color:#ff8a7a;
-                  background:rgba(14,14,14,.86); border:1.5px solid rgba(255,138,122,.65);
-                  backdrop-filter:blur(6px); }
-  #lobbyE2eeBtn svg { width:19px; height:19px; flex:none; }
-  #lobbyE2eeBtn .st { font-size:12.5px; font-weight:800; }
-  #lobbyE2eeBtn.active { color:#7be495; border-color:rgba(123,228,149,.75);
-                         background:rgba(10,32,18,.86); }
-  #joinBox #roomHint { text-align:center; margin:2px 0 0;
-             display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
-  #lobbySettingsBtn { display:inline-flex; align-items:center; gap:7px;
-             background:rgba(10,10,10,.78); border:1px solid rgba(255,255,255,.16);
-             border-radius:999px; padding:8px 16px; color:var(--mist);
-             font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; min-height:44px; }
-  #typePrivate, #typePublic { display:inline-flex; align-items:center; gap:6px; }
-  #typePrivate svg, #typePublic svg { width:15px; height:15px; flex:none; }
-  #roomHint .chip { display:inline-flex; align-items:center; gap:8px; background:rgba(10,10,10,.78);
-             border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:8px 16px;
-             color:var(--mist); font-size:13px; font-family:inherit; cursor:pointer; min-height:44px; }
-  #roomHint .chip.copied { border-color:var(--amber); color:var(--amber); }
-  #roomHint .chip .copyIcon { display:inline-flex; color:var(--amber); }
-  #roomHint .chip .copyIcon svg { width:15px; height:15px; }
-  #roomHint .chip b { color:var(--amber); letter-spacing:2px; font-size:14px;
-             font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; direction:ltr; }
-  #joinByCode { display:flex; gap:9px; }
-  #codeInput { flex:1; min-width:0; padding:12px 16px; font-size:15px; letter-spacing:1px; }
-  #codeInput::placeholder { letter-spacing:0; font-size:14px; }
-  #codeInput.invalid { border-color:var(--red); }
-  #codeJoinBtn { flex:none; padding:12px 18px; font-size:14.5px; font-weight:800;
-             color:var(--amber); background:rgba(58,36,3,.82);
-             border:1px solid rgba(255,184,77,.75); }
-  #codeError { margin:0; text-align:center; color:var(--red); font-size:13.5px; font-weight:700;
-             text-shadow:0 1px 8px rgba(0,0,0,.9); }
-  body.incall { overflow:hidden; height:100dvh; }
-  body.incall main { padding:0; max-width:none; }
-  body.incall header { position:fixed; top:0; inset-inline:0; z-index:20; pointer-events:none;
-              padding:calc(10px + env(safe-area-inset-top)) 16px 34px;
-              background:linear-gradient(to bottom, rgba(0,0,0,.72), rgba(0,0,0,0)); }
-  body.incall header h1 { font-size:17px; text-shadow:0 1px 8px rgba(0,0,0,.8); }
-  body.incall header h1 small { display:none; }
-  body.incall .mark { width:26px; height:26px; }
-  body.incall #status { color:#e8e8e8; background:rgba(0,0,0,.45); border-radius:999px;
-              padding:5px 13px; font-size:12.5px; max-width:55vw; white-space:nowrap;
-              overflow:hidden; text-overflow:ellipsis; }
-  #grid { position:fixed; inset:0; z-index:1; display:grid; gap:2px; background:#000;
-          grid-template-columns:1fr; grid-auto-rows:1fr; }
-  #grid[hidden] { display:none; }
-  #grid[data-cols="2"] { grid-template-columns:1fr 1fr; box-sizing:border-box;
-          padding-bottom:calc(92px + env(safe-area-inset-bottom)); }
-  #grid[data-cols="2"] .tile.last-row .label { bottom:12px; }
-  @media (orientation:landscape) { #grid[data-remotes="2"] { grid-template-columns:1fr 1fr; } }
-  #grid.spotlight { grid-template-columns:repeat(auto-fit,minmax(84px,1fr));
-                    grid-template-rows:1fr 104px; grid-auto-rows:104px; }
-  #grid.spotlight .tile.spot { grid-column:1/-1; }
-  #grid.audio-only .tile.spot { display:none; }
-  #grid.spotlight .tile.spot video { object-fit:contain; background:#000; }
-  .tile { position:relative; background:#050505; overflow:hidden; min-height:0; min-width:0;
-          transition:box-shadow .18s; }
-  .tile.span2 { grid-column:span 2; }
-  .tile.speaking { box-shadow:inset 0 0 0 3px var(--amber); z-index:3; }
-  .tile video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
-  .tile.local video { transform:scaleX(-1); }
-  .tile.local.rear video { transform:none; }
-  .tile.local { order:99; }
-  .tile.local.pip, .tile.pip-remote { position:fixed; z-index:15; width:104px; aspect-ratio:3/4;
-              overflow:visible;
-              inset-inline-end:44px; bottom:calc(200px + env(safe-area-inset-bottom));
-              border-radius:18px; border:1.5px solid rgba(255,184,77,.75);
-              box-shadow:0 8px 28px rgba(0,0,0,.65);
-              touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none;
-              container-type:inline-size; }
-  .tile.local.pip.dragging, .tile.pip-remote.dragging { cursor:grabbing; }
-  /* اسم بیرون از تصویر کوچک، زیر آن و وسط است؛ هیچ‌وقت بریده نمی‌شود */
-  .tile.local.pip video, .tile.pip-remote video,
-  .tile.local.pip .empty, .tile.pip-remote .empty { border-radius:18px; }
-  .tile.local.pip .label, .tile.pip-remote .label { display:flex;
-              top:calc(100% + 8px); bottom:auto;
-              left:50%; right:auto; transform:translateX(-50%);
-              justify-content:center; padding:0; font-size:11.5px;
-              max-width:calc(100% + 110px); z-index:5; pointer-events:none; }
-  .tile.local.pip .label .flipFab { pointer-events:auto; }
-  .tile.local.pip .namePill, .tile.pip-remote .namePill { padding:4px 10px;
-              background:rgba(10,10,10,.78); border:1px solid rgba(255,184,77,.35); }
-  .pipResize { display:none; position:absolute; z-index:6; top:0; left:0; width:44px; height:44px;
-              cursor:nwse-resize; touch-action:none; }
-  .pipResize::before { content:""; position:absolute; top:7px; left:7px; width:14px; height:14px;
-              border-top:3px solid rgba(255,184,77,.9); border-left:3px solid rgba(255,184,77,.9);
-              border-top-left-radius:8px; filter:drop-shadow(0 1px 3px rgba(0,0,0,.8)); }
-  .tile.local.pip .pipResize, .tile.pip-remote .pipResize { display:block; }
-  .tile.local.pip .empty span, .tile.pip-remote .empty span { width:44px; height:44px; font-size:20px; border-width:2px; }
-  .tile.local.expanded { position:fixed; inset:0; z-index:14; }
-  .tile .empty { position:absolute; inset:0; z-index:1; display:flex; align-items:center; justify-content:center;
-              background:radial-gradient(circle at 50% 42%, #141414, #000 72%); }
-  .tile .empty span { width:96px; height:96px; border-radius:50%; border:3px solid var(--amber);
-             background:rgba(255,184,77,.08); display:flex; align-items:center; justify-content:center;
-             font-size:42px; font-weight:800; color:var(--amber); }
-  /* اسم همه‌ی کاشی‌ها پایین کاشی است، نه وسط و نه زیر آواتار؛
-     دکمه‌ی چرخش کنار اسم و سمت راست آن می‌نشیند (direction:ltr روی ردیف) */
-  .tile .label { position:absolute; z-index:2; bottom:12px; left:50%; transform:translateX(-50%);
-                 display:flex; gap:8px; justify-content:center; direction:ltr;
-                 align-items:center; font-size:13px; max-width:calc(100% - 16px);
-                 white-space:nowrap; }
-  .tile .namePill { display:flex; gap:7px; align-items:center; min-width:0;
-                 background:rgba(0,0,0,.55); padding:5px 13px; border-radius:999px;
-                 direction:rtl; }
-  html[lang="en"] .tile .namePill { direction:ltr; }
-  .tile .nameText { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;
-                 unicode-bidi:plaintext; }
-  .person .nm, #status, #toast span, .msg .who { unicode-bidi:plaintext; }
-  .tile.last-row .label { bottom:calc(104px + env(safe-area-inset-bottom)); }
-  /* ردیف اسم کاشی خودی بلندتر است (دکمه‌ی چرخش)؛ پایین‌تر می‌نشیند تا
-     قرص اسم با اسم بقیه‌ی ردیف آخر هم‌خط شود */
-  .tile.last-row.local:not(.pip) .label { bottom:calc(96px + env(safe-area-inset-bottom)); }
-  #grid[data-cols="2"] .tile .label { max-width:calc(100% - 12px); }
-  #grid.spotlight .tile .label { bottom:12px; }
-  #grid.spotlight .tile.local:not(.spot) .label { bottom:6px; }
-  .tile.local.expanded .label { bottom:calc(104px + env(safe-area-inset-bottom));
-                 top:auto; max-width:calc(100% - 24px); }
-  .dot { width:8px; height:8px; flex:none; border-radius:50%; background:var(--amber); }
-  .dot.on { background:#ffb84d; } .dot.off { background:var(--red); }
-  .tile .badges { position:absolute; z-index:2; top:calc(66px + env(safe-area-inset-top)); inset-inline-start:12px;
-                  display:flex; gap:6px; }
-  .tile .badge { background:rgba(0,0,0,.6); border:1px solid rgba(255,184,77,.55); color:var(--amber);
-                 border-radius:999px; padding:3px 10px; font-size:11.5px; font-weight:700; }
-  .tile .fly { position:absolute; z-index:4; bottom:18%; inset-inline-start:50%; font-size:44px;
-               pointer-events:none; animation:flyUp 2.4s ease-out forwards; }
-  @keyframes flyUp { 0%{transform:translate(-50%,0) scale(.6);opacity:0}
-                     15%{opacity:1} 100%{transform:translate(-50%,-46vh) scale(1.25);opacity:0} }
-  #waiting { position:fixed; z-index:14; inset-inline:0; bottom:calc(156px + env(safe-area-inset-bottom));
-              display:none; flex-direction:column; align-items:center; gap:10px; pointer-events:none; }
-  #waiting > span { background:rgba(10,10,10,.78); border:1px solid #2a2a2a; border-radius:999px;
-              padding:9px 18px; font-size:13.5px; color:#e8e8e8; }
-  /* تنها در اتاق: دعوت باید جلوی چشم باشد، نه ته منوی «بیشتر»؛
-     با آمدن اولین نفر کل #waiting (و این دکمه) پنهان می‌شود */
-  #inviteBtn { pointer-events:auto; display:inline-flex; align-items:center; gap:9px;
-              min-height:50px; padding:13px 26px; border-radius:999px; cursor:pointer;
-              background:var(--amber); color:var(--amber-ink); border:1px solid var(--amber);
-              font-family:inherit; font-size:16px; font-weight:800;
-              box-shadow:0 10px 30px rgba(0,0,0,.55); }
-  #inviteBtn svg { width:20px; height:20px; flex:none; }
-  /* toast سمت شروع صفحه می‌نشیند و پهنایش محدود است تا ستون PiP
-     (سمت پایان: تصویر + اسم + دکمه‌ی چرخش زیرش) هیچ‌وقت زیرش نرود */
-  #toast { position:fixed; z-index:60; inset-inline:0; bottom:calc(172px + env(safe-area-inset-bottom));
-              display:flex; justify-content:flex-start; pointer-events:none; padding:0 18px;
-              opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; }
-  #toast.show { opacity:1; transform:none; }
-  /* تنها در اتاق PiP نیست؛ toast بالای قرص انتظار و دکمه‌ی دعوت، وسط صفحه */
-  body.alone #toast { bottom:calc(264px + env(safe-area-inset-bottom)); justify-content:center; }
-  body.alone #toast span { max-width:min(520px, calc(100vw - 36px)); }
-  body.approve-open #toast { bottom:calc(286px + env(safe-area-inset-bottom)); }
-  body:has(.sheetWrap:not([hidden])) #toast { bottom:auto; justify-content:center;
-              top:calc(74px + env(safe-area-inset-top)); }
-  body:has(.sheetWrap:not([hidden])) #toast span { max-width:min(520px, calc(100vw - 36px)); }
-  #toast span { background:rgba(16,16,16,.92); border:1px solid #333; border-radius:16px;
-              padding:11px 18px; font-size:13.5px; line-height:1.8; text-align:center;
-              max-width:min(420px, calc(100vw - 196px)); box-shadow:0 10px 32px rgba(0,0,0,.6); }
-  #controls { display:none; position:fixed; z-index:25; inset-inline:0;
-              bottom:calc(16px + env(safe-area-inset-bottom)); margin:0 auto;
-              gap:6px; justify-content:center; align-items:center;
-              width:fit-content; max-width:calc(100vw - 16px);
-              background:rgba(14,14,14,.85); border:1px solid rgba(255,255,255,.14);
-              border-radius:999px; padding:9px 12px; box-shadow:0 12px 36px rgba(0,0,0,.55); }
-  #controls button { position:relative; width:54px; height:54px; min-width:48px; min-height:48px; border-radius:50%;
-              display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
-              background:#1c1c1c; color:var(--foam); padding:0; flex:none; }
-  #controls button svg { width:22px; height:22px; flex:none; }
-  #controls button small { font-size:9.5px; line-height:1; color:var(--mist); font-weight:600; }
-  #controls button .icon-off { display:none; }
-  #controls button.off { background:#3a1512; color:#ff8a7a; }
-  #controls button.off small { color:#ff8a7a; }
-  #controls button.off .icon-on { display:none; }
-  #controls button.off .icon-off { display:block; }
-  #leaveBtn { background:var(--red) !important; color:#2b0a06 !important; }
-  #leaveBtn small { color:#2b0a06 !important; font-weight:800; }
-  .unread { position:absolute; top:-2px; inset-inline-end:-2px; min-width:20px; height:20px;
-            background:var(--amber); color:var(--amber-ink); border-radius:999px;
-            font-size:11px; font-weight:800; display:none; align-items:center; justify-content:center; padding:0 5px; }
-  .unread.show { display:flex; }
-  .sheetWrap { position:fixed; inset:0; z-index:50; }
-  .sheetWrap[hidden] { display:none; }
-  .sheetWrap .backdrop { position:absolute; inset:0; background:rgba(0,0,0,.62); }
-  .sheetWrap .sheet { position:absolute; inset-inline:0; bottom:0; margin:0 auto;
-              width:100%; max-width:430px; background:#0d0d0d;
-              border:1px solid var(--line); border-bottom:0;
-              border-radius:28px 28px 0 0; padding:10px 22px calc(18px + env(safe-area-inset-bottom));
-              box-shadow:0 -14px 44px rgba(0,0,0,.7); text-align:center;
-              animation:sheetUp .28s cubic-bezier(.2,.9,.3,1); max-height:92dvh; overflow:auto; }
-  @keyframes sheetUp { from { transform:translateY(36px); opacity:.4; } }
-  .sheetWrap .handle { width:44px; height:5px; border-radius:99px; background:#333; margin:2px auto 14px; }
-  .sheetWrap h3 { margin:0 0 4px; font-size:18px; }
-  .sheetWrap .hint { margin:0 0 16px; color:var(--mist); font-size:13.5px; }
-  #qrCanvas { background:#fff; border-radius:18px; padding:12px; width:216px; height:216px; image-rendering:pixelated; }
-  #shareCode { margin:14px 0 4px; font-size:26px; font-weight:800; letter-spacing:4px; color:var(--amber); direction:ltr;
-             font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  .codeLabel { color:var(--mist); font-size:12.5px; margin-bottom:16px; }
-  .actions { display:flex; flex-direction:column; gap:9px; }
-  .actions button[hidden] { display:none; }
-  .actions button { display:flex; align-items:center; justify-content:center; gap:9px;
-              width:100%; padding:14px; border-radius:16px; font-size:15px; font-weight:700;
-              background:#181818; border:1px solid var(--line); }
-  .actions button.amber { background:var(--amber); color:var(--amber-ink); border-color:var(--amber); }
-  .actions button.active { border-color:var(--amber); color:var(--amber); background:rgba(255,184,77,.1); }
-  .actions button.ghost { background:transparent; border-color:transparent; color:var(--mist); padding:10px; }
-  .actions button .st { margin-inline-start:auto; font-size:12.5px; color:var(--mist); font-weight:600; }
-  .actions button.active .st { color:var(--amber); }
-  #chatSheet .sheet { text-align:start; display:flex; flex-direction:column; height:min(72dvh,560px); }
-  /* جهت لیست ثابت است تا جای پیام‌ها در فارسی و انگلیسی یکی باشد:
-     پیام خودم همیشه راست، بقیه همیشه چپ */
-  #chatList { flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;
-              gap:8px; padding:6px 2px 16px; direction:ltr; }
-  .msg { max-width:82%; background:#181818; border:1px solid var(--line); border-radius:16px;
-         padding:8px 13px; align-self:flex-start; text-align:left; }
-  .msg.me { align-self:flex-end; background:rgba(255,184,77,.14); border-color:rgba(255,184,77,.45); }
-  html[lang="fa"] .msg { text-align:right; }
-  .msg .who { font-size:11.5px; color:var(--amber); font-weight:700; margin-bottom:2px; }
-  .msg .txt { font-size:14.5px; line-height:1.8; white-space:pre-wrap; word-break:break-word;
-              unicode-bidi:plaintext; }
-  #chatEmpty { color:var(--mist); text-align:center; margin:auto; font-size:13.5px; line-height:1.9; }
-  #chatRow { display:flex; gap:8px; align-items:center; flex:none; padding-top:8px; }
-  #chatInput { margin:0; flex:1; min-width:0; }
-  #chatSend { background:var(--amber); color:var(--amber-ink); font-weight:800; border-radius:14px;
-              padding:14px 20px; flex:none; }
-  #reactBar { position:fixed; z-index:45; inset-inline:0; bottom:calc(92px + env(safe-area-inset-bottom));
-              display:none; justify-content:center; pointer-events:none; }
-  #reactBar.show { display:flex; }
-  #reactBar .inner { pointer-events:auto; display:flex; gap:4px; align-items:center;
-              background:rgba(14,14,14,.98); border:1px solid rgba(255,255,255,.16);
-              border-radius:999px; padding:8px 12px; box-shadow:0 12px 36px rgba(0,0,0,.55); }
-  #reactBar button { background:transparent; font-size:26px; padding:6px 8px; min-width:44px; min-height:44px; border-radius:50%; line-height:1; }
-  #reactBar button:active { transform:scale(1.25); }
-  #handBtn { font-size:15px !important; font-weight:700; color:var(--foam);
-             border:1px solid var(--line) !important; border-radius:999px !important; padding:9px 14px !important; }
-  #handBtn.active { color:var(--amber); border-color:var(--amber) !important; background:rgba(255,184,77,.12); }
-  #peopleList { display:flex; flex-direction:column; gap:8px; margin-top:6px; text-align:start; }
-  .person { display:flex; align-items:center; gap:10px; background:#141414; border:1px solid var(--line);
-            border-radius:14px; padding:10px 14px; font-size:14px; }
-  .person .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .person .tag { font-size:11px; color:var(--amber); border:1px solid rgba(255,184,77,.5);
-                 border-radius:999px; padding:2px 9px; font-weight:700; }
-  .person button { background:#3a1512; color:#ff8a7a; border-radius:999px; padding:7px 14px; min-height:44px;
-                   font-size:12.5px; font-weight:700; flex:none; }
-  .person button.transfer { background:rgba(255,184,77,.1); color:var(--amber);
-                   border:1px solid rgba(255,184,77,.5); }
-  .stepper { display:flex; align-items:center; justify-content:space-between; gap:10px;
-             width:100%; padding:10px 14px; border-radius:16px; background:#181818;
-             border:1px solid var(--line); font-size:15px; font-weight:700; }
-  .stepper .ctl { display:flex; align-items:center; gap:12px; }
-  .stepper .ctl button { width:44px; height:44px; border-radius:50%; padding:0;
-             font-size:20px; font-weight:800; background:#232323; color:var(--amber); }
-  .stepper .ctl b { min-width:22px; text-align:center; color:var(--amber); font-size:17px; }
-  .sectLabel { text-align:start; color:var(--mist); font-size:12.5px; font-weight:700; margin:16px 2px 8px; }
-  #e2eeBadge { position:fixed; z-index:21; top:calc(56px + env(safe-area-inset-top));
-               inset-inline-start:16px; border-radius:999px; padding:5px 13px;
-               font-size:12px; font-weight:800; background:rgba(10,10,10,.78);
-               border:1px solid rgba(255,255,255,.2); color:var(--mist);
-               font-family:inherit; cursor:default; }
-  #e2eeBadge.hostToggle { cursor:pointer; pointer-events:auto; padding:8px 15px; min-height:44px; }
-  #e2eeBadge.on { color:#7be495; border-color:rgba(123,228,149,.6); }
-  #e2eeBadge.plain { color:#ff8a7a; border-color:rgba(255,138,122,.65); }
-  #e2eeBadge.wait { color:var(--amber); border-color:rgba(255,184,77,.6); }
-  #verifyCode { color:var(--mist); font-size:12.5px; margin-top:10px; direction:ltr; }
-  /* نشان مصرف ماه: همیشه بالای صفحه، فقط برای میزبان */
-  #usageBadge { position:fixed; z-index:21; top:calc(110px + env(safe-area-inset-top));
-               inset-inline-start:16px; max-width:min(80vw, 330px); border-radius:16px;
-               padding:7px 12px 9px; padding-inline-end:52px; font-size:12px;
-               font-weight:700; line-height:1.7;
-               background:rgba(10,10,10,.78); border:1px solid rgba(255,184,77,.55);
-               color:var(--foam); backdrop-filter:blur(6px); }
-  #usageBadge .uHide { position:absolute; top:2px; inset-inline-end:2px; width:40px;
-               height:44px; min-width:44px; min-height:44px; border-radius:50%; padding:11px; background:transparent;
-               color:var(--mist); display:flex; align-items:center; justify-content:center; }
-  #usageBadge .uHide svg { width:100%; height:100%; }
-  #usageBadge .uHide:active { background:rgba(255,255,255,.14); color:var(--foam); }
-  #usageBadge[hidden] { display:none; }
-  #usageBadge .uTitle { color:var(--amber); font-weight:800; }
-  #usageBadge .uDetail { color:var(--mist); font-weight:600; font-size:11.5px; }
-  #usageBadge .uBar { height:5px; border-radius:999px; background:rgba(255,255,255,.16);
-               margin-top:5px; overflow:hidden; }
-  #usageBadge .uFill { height:100%; width:0; border-radius:999px; background:var(--amber); }
-  #usageBadge.warn { border-color:rgba(255,107,94,.8); }
-  #usageBadge.warn .uTitle { color:#ff8a7a; }
-  #usageBadge.warn .uFill { background:var(--red); }
-  #approveCard { position:fixed; z-index:55; inset-inline:16px;
-                 bottom:calc(96px + env(safe-area-inset-bottom));
-                 max-width:430px; margin:0 auto; background:#141414;
-                 border:1.5px solid var(--amber); border-radius:22px;
-                 padding:16px 18px; box-shadow:0 16px 44px rgba(0,0,0,.75);
-                 animation:sheetUp .28s cubic-bezier(.2,.9,.3,1); }
-  #approveCard[hidden] { display:none; }
-  #approveCard .who { font-size:16px; font-weight:800; margin-bottom:4px; }
-  #approveCard .sub { color:var(--mist); font-size:13px; line-height:1.8; margin-bottom:12px; }
-  #approveFp, #pendingFp { color:var(--amber); font-size:13px; font-weight:700;
-    line-height:1.9; margin:-6px 0 12px; unicode-bidi:plaintext; }
-  #approveFp b, #pendingFp b { direction:ltr; unicode-bidi:embed; letter-spacing:.5px;
-    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
-  #pendingFp { margin:0 0 4px; }
-  #approveCard .row { display:flex; gap:9px; }
-  #approveCard button { flex:1; padding:14px; border-radius:16px; font-size:15px; font-weight:800; }
-  #approveYes { background:var(--amber); color:var(--amber-ink); }
-  #approveNo { background:#3a1512; color:#ff8a7a; }
-  .spinner { width:44px; height:44px; margin:6px auto 14px; border-radius:50%;
-             border:4px solid rgba(255,184,77,.25); border-top-color:var(--amber);
-             animation:spin 0.9s linear infinite; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  @media (max-width:380px) {
-    #controls { gap:4px; padding:7px 8px; max-width:calc(100vw - 8px); }
-    #controls button { width:46px; height:46px; min-width:44px; min-height:44px; }
-    #controls button svg { width:20px; height:20px; }
-    #controls button small { font-size:9px; }
-  }
-  @media (orientation:landscape) and (max-height:500px) {
-    #lobbyBar { max-height:calc(100dvh - 76px); overflow-y:auto; gap:7px;
-                bottom:calc(8px + env(safe-area-inset-bottom)); padding-bottom:2px; }
-    #lobbyToggles button { padding:8px; }
-    #lobbyFlipBtn { width:42px; height:42px; }
-    button.primary { padding:11px; }
-    #controls button { width:48px; height:48px; min-width:44px; min-height:44px; }
-    .tile.last-row .label { bottom:calc(88px + env(safe-area-inset-bottom)); }
-    .tile.last-row.local:not(.pip) .label { bottom:calc(82px + env(safe-area-inset-bottom)); }
-    #grid.spotlight .tile:not(.spot) .label { bottom:6px; }
-    #waiting { flex-direction:row; bottom:calc(116px + env(safe-area-inset-bottom)); }
-    body.alone #toast { bottom:calc(180px + env(safe-area-inset-bottom)); }
-  }
-</style>
+<script src="/boot.js"></script>
+<link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header>
@@ -3051,7 +2906,7 @@ const PAGE = `<!doctype html>
     <div class="sectLabel" data-i18n="people">شرکت‌کننده‌ها</div>
     <div id="peopleList"></div>
     <div id="verifyCode"></div>
-    <div class="actions" style="margin-top:14px">
+    <div class="actions mt14">
       <button id="closeMoreBtn" class="ghost"><span data-i18n="close">بستن</span></button>
     </div>
   </div>
@@ -3070,8 +2925,8 @@ const PAGE = `<!doctype html>
              placeholder="رمز اتاق (اختیاری)" maxlength="64" autocomplete="off">
       <div class="stepper" id="roomTypeRow"><span data-i18n="roomType">نوع اتاق</span>
         <span class="ctl">
-          <button type="button" id="typePrivate" style="width:auto;border-radius:999px;padding:8px 14px;font-size:13px;min-height:44px"></button>
-          <button type="button" id="typePublic" style="width:auto;border-radius:999px;padding:8px 14px;font-size:13px;min-height:44px"></button>
+          <button type="button" id="typePrivate" class="typeBtn"></button>
+          <button type="button" id="typePublic" class="typeBtn"></button>
         </span>
       </div>
       <div class="stepper"><span data-i18n="maxPeople">حداکثر نفرات</span>
@@ -3098,7 +2953,7 @@ const PAGE = `<!doctype html>
     <p class="hint" id="passwordHint"></p>
     <input id="passwordInput" type="password" data-i18n-ph="passwordPh"
            placeholder="رمز اتاق" maxlength="64" autocomplete="off">
-    <div class="actions" style="margin-top:12px">
+    <div class="actions mt12">
       <button id="passwordGo" class="amber"><span data-i18n="passwordGo">ورود با رمز</span></button>
       <button id="passwordCancel" class="ghost"><span data-i18n="pendingCancel">لغو و برگشت</span></button>
     </div>
@@ -3130,7 +2985,12 @@ const PAGE = `<!doctype html>
   </div>
 </div>
 <script src="/e2ee-core.js"></script>
-<script>
+<script src="/app.js"></script>
+</body>
+</html>`;
+
+const BOOT_JS = `try{if(localStorage.getItem("tamas-lang")==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}`;
+const APP_JS = `
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
 var STRINGS = {
@@ -3206,6 +3066,16 @@ var STRINGS = {
     e2eeWarnUnsupported: "مرورگرت رمزنگاری سرتاسری رو پشتیبانی نمی‌کنه؛ اگه ادامه بدی صدا، تصویر و چتت برای کلادفلر خوانا می‌مونه، بقیه نشان «بدون رمزنگاری» رو می‌بینن و صدا و تصویر و چت رمزنگاری‌شده‌ی بقیه رو هم درست نمی‌شنوی، نمی‌بینی و نمی‌خونی. با مرورگر تازه وارد بشی قفل‌دار می‌شه.",
     e2eeWarnNoKey: "این اتاق رمزنگاری سرتاسری داره ولی کلیدش رو نداری؛ کد تنها کافی نیست و لینک کامل دعوت لازم داره. اگه ادامه بدی بدون رمزنگاری وارد می‌شی، بقیه نشانش رو می‌بینن و صدا و تصویر و چت رمزنگاری‌شده‌ی بقیه رو درست نمی‌شنوی، نمی‌بینی و نمی‌خونی.",
     e2eeWarnContinue: "می‌دونم؛ بدون رمزنگاری ادامه بده",
+    e2eeOffConsent: "میزبان رمزنگاری سرتاسری رو خاموش کرده؛ اگه ادامه بدی صدا، تصویر و چت برای کلادفلر خوانا می‌مونه. ادامه می‌دی یا از اتاق می‌ری؟",
+    e2eeOffJoinConsent: "این اتاق رمزنگاری سرتاسری نداره؛ اگه وارد بشی صدا، تصویر و چت برای کلادفلر خوانا می‌مونه. وارد می‌شی؟",
+    identityChanged: "⚠️ هویت دستگاه {name} نسبت به دفعه‌ی قبل عوض شده؛ کلید رمزنگاری براش فرستاده نمی‌شه تا خودت از بخش شرکت‌کننده‌ها تأییدش کنی.",
+    identityChangedTag: "هویت عوض شده",
+    trustIdentity: "هویت تازه رو قبول کن",
+    approveChanged: "⚠️ هویت این دستگاه با دفعه‌ی قبل فرق داره؛ فقط اگه مطمئنی تأیید کن.",
+    approveUnverified: "⚠️ امضای هویت این دستگاه تأیید نشد؛ فقط اگه مطمئنی تأیید کن.",
+    settingsBad: "تغییر تنظیمات میزبان تأیید نشد و اعمال نشد.",
+    hostAway: "میزبان این اتاق خصوصی الان نیست؛ نفر اول غریبه میزبان نمی‌شه. چند دقیقه دیگه دوباره تلاش کن.",
+    idleTimeout: "به‌خاطر بی‌فعالیتی از اتاق بیرون رفتی؛ دوباره وارد شو.",
     e2eeWarnCancel: "نه، وارد نمی‌شم",
     e2eeFailed: "رمزنگاری خراب شد؛ ارسال قطع شد تا چیزی باز فرستاده نشه.",
     e2eeChatLocked: "🔒 پیام رمزنگاری‌شده (کلیدش رو نداری)",
@@ -3321,6 +3191,16 @@ var STRINGS = {
     e2eeWarnUnsupported: "Your browser does not support end-to-end encryption; if you continue, your audio, video and chat stay readable to Cloudflare, everyone sees the no-encryption badge, and you will not properly hear, see, or read the encrypted peers. Use an up-to-date browser to be encrypted.",
     e2eeWarnNoKey: "This room is end-to-end encrypted but you do not have its key; the code alone is not enough, you need the full invite link. If you continue you join unencrypted, everyone sees the badge, and you will not properly hear, see, or read the encrypted peers.",
     e2eeWarnContinue: "I understand; continue unencrypted",
+    e2eeOffConsent: "The host turned off end-to-end encryption; if you continue, audio, video and chat stay readable to Cloudflare. Continue or leave?",
+    e2eeOffJoinConsent: "This room has no end-to-end encryption; if you join, audio, video and chat stay readable to Cloudflare. Join anyway?",
+    identityChanged: "Warning: {name}'s device identity changed since last time; no encryption key will be sent to them until you trust it in Participants.",
+    identityChangedTag: "identity changed",
+    trustIdentity: "Trust new identity",
+    approveChanged: "Warning: this device identity differs from last time; approve only if you are sure.",
+    approveUnverified: "Warning: this device identity signature did not verify; approve only if you are sure.",
+    settingsBad: "The host settings change did not verify and was not applied.",
+    hostAway: "The host of this private room is away; the first stranger does not become host. Try again in a few minutes.",
+    idleTimeout: "You were removed for inactivity; join again.",
     e2eeWarnCancel: "No, do not join",
     e2eeFailed: "Encryption failed; sending stopped so nothing goes out unencrypted.",
     e2eeChatLocked: "🔒 Encrypted message (you do not have its key)",
@@ -3493,7 +3373,7 @@ function extractRoomCode(raw) {
   if (!text) return null;
   var m = text.match(/[?&]room=([A-Za-z0-9-]{10,32})/);
   if (m) return { code: m[1] };
-  var parts = text.split(/\s+/).filter(Boolean);
+  var parts = text.split(/\\s+/).filter(Boolean);
   var compact = parts[0] || "";
   if (!/^[A-Za-z0-9-]{10,32}$/.test(compact)) return null;
   /* کدهای ساخته‌شده با حرف بزرگ‌اند؛ تایپ با حرف کوچک هم همان اتاق است */
@@ -3527,6 +3407,9 @@ $("codeInput").addEventListener("input", function () {
   $("codeInput").removeAttribute("aria-invalid");
 });
 try { $("name").value = localStorage.getItem("tamas-name") || ""; } catch (e) {}
+function lobbyUrl() {
+  return location.pathname + (room ? "?room=" + encodeURIComponent(room) : "");
+}
 function cleanName(raw) {
   // دقیقاً همان پاک‌سازی سرور: اسم امضاشده باید همان اسمی باشد که سرور می‌سنجد.
   var cleaned = [...String(raw || "")
@@ -3753,15 +3636,24 @@ function layout() {
 function enqueue(fn) { opQueue = opQueue.then(fn, fn); return opQueue; }
 async function api(path, extra) {
   var body = Object.assign({ room: room, id: myId }, extra || {});
-  var res = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + myToken },
-    body: JSON.stringify(body),
-  });
-  var data = null;
-  try { data = await res.json(); } catch (e) {}
-  if (!res.ok) throw new Error(path + " -> " + res.status);
-  return data;
+  for (var attempt = 0; ; attempt++) {
+    var res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + myToken },
+      body: JSON.stringify(body),
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (res.ok) return data;
+    // سقف بازسازی اتصال (toggle رمزنگاری): با پس‌رفت دوباره، نه شکست فوری.
+    var capError = data && (data.error === "session-cap" || data.error === "ice-cap");
+    if (res.status === 429 && capError && attempt < 3 &&
+        (path === "/api/ice" || path === "/api/session")) {
+      await new Promise(function (r) { setTimeout(r, 4000 * (attempt + 1)); });
+      continue;
+    }
+    throw new Error(path + " -> " + res.status);
+  }
 }
 function makeTile(name, isLocal) {
   var tile = document.createElement("div");
@@ -3805,6 +3697,55 @@ function setBadges(entry) {
   if (st.audioOnly) badge(t("audioOnlyBadge"));
   if (st.sharing) badge(t("sharingBadge"));
 }
+// --- پین پایدار هویت همتایان روی همین دستگاه ---
+// کلید: اتاق+اسم (و اتاق+میزبان) -> هویت دستگاه. تغییر هویت هشدار می‌دهد
+// و کلید دوره تا تأیید صریح کاربر برای آن نفر فرستاده/پذیرفته نمی‌شود.
+function loadPins() {
+  try { return JSON.parse(localStorage.getItem("khras-pins-v1") || "{}") || {}; }
+  catch (e) { return {}; }
+}
+function savePins(pins) {
+  try {
+    var keys = Object.keys(pins);
+    keys.sort(function (a, b) { return (pins[a].ts || 0) - (pins[b].ts || 0); });
+    while (keys.length > 64) { delete pins[keys.shift()]; }
+    localStorage.setItem("khras-pins-v1", JSON.stringify(pins));
+  } catch (e) {}
+}
+function identityKeyOf(pub) { return pub && pub.x && pub.y ? pub.x + "." + pub.y : null; }
+function pinStatusFor(name, identityPub, isHostPeer) {
+  var key = identityKeyOf(identityPub);
+  if (!key) return { changed: false, key: null };
+  var pins = loadPins();
+  var changed = false;
+  var slots = [room + "|" + cleanName(name)];
+  if (isHostPeer) slots.push(room + "|host");
+  slots.forEach(function (slot) {
+    if (pins[slot] && pins[slot].id !== key) changed = true;
+  });
+  if (!changed) {
+    slots.forEach(function (slot) { pins[slot] = { id: key, ts: Date.now() }; });
+    savePins(pins);
+  }
+  return { changed: changed, key: key };
+}
+function trustPin(name, identityPub, isHostPeer) {
+  var key = identityKeyOf(identityPub);
+  if (!key) return;
+  var pins = loadPins();
+  pins[room + "|" + cleanName(name)] = { id: key, ts: Date.now() };
+  if (isHostPeer) pins[room + "|host"] = { id: key, ts: Date.now() };
+  savePins(pins);
+}
+async function verifyPeerJoinSig(peer) {
+  if (!peer || peer.e2eePlain || !peer.e2eeCapable || !peer.e2eePub) return true;
+  if (!peer.identityPub || !peer.identitySig || !peer.identityNonce ||
+      !Number.isInteger(peer.identityTs)) return false;
+  return KhrasE2EE.verifyIdentity(peer.identityPub, peer.identitySig,
+    KhrasE2EE.joinSigPayload(room, cleanName(peer.name),
+      peer.e2eePub.x + "." + peer.e2eePub.y,
+      peer.identityNonce, peer.identityTs));
+}
 function ensurePeer(peer) {
   var entry = peers.get(peer.id);
   if (!entry) {
@@ -3815,9 +3756,34 @@ function ensurePeer(peer) {
               subscribed: new Set(), state: peer.state || {}, handUp: !!peer.handUp,
               joinedAt: peer.joinedAt || 0,
               e2eePub: peer.e2eePub || null, e2eeSig: peer.e2eeSig || null,
-              identityPub: peer.identityPub || null, identityFp: peer.identityFp || null,
+              identityPub: peer.identityPub || null, identityFp: null,
+              identitySig: peer.identitySig || null,
+              identityNonce: peer.identityNonce || null,
+              identityTs: peer.identityTs || null,
+              identityChanged: false, joinSigOk: undefined,
               e2eePlain: !!peer.e2eePlain, e2eeCapable: !!peer.e2eeCapable,
               sessionId: peer.sessionId || null, tracks: peer.tracks || [] };
+    // اثر انگشت را خودمان از کلید حساب می‌کنیم، نه از سرور.
+    if (entry.identityPub) {
+      KhrasE2EE.identityFingerprint(entry.identityPub).then(function (fp) {
+        entry.identityFp = fp;
+      }).catch(function () {});
+      var pin = pinStatusFor(entry.name, entry.identityPub,
+        peer.host || peer.id === hostId);
+      if (pin.changed) {
+        entry.identityChanged = true;
+        setStatusKey("identityChanged", { name: entry.name });
+      }
+    }
+    entry.joinSigPromise = verifyPeerJoinSig(peer).then(function (ok) {
+      entry.joinSigOk = ok;
+      if (!ok && !entry.identityChanged) {
+        entry.identityChanged = true;
+        setStatusKey("identityChanged", { name: entry.name });
+        renderPeople(); syncE2eeBadge();
+      }
+      return ok;
+    }).catch(function () { entry.joinSigOk = false; return false; });
     if (entry.e2eePlain) markPlainSender(entry.id);
     entry.video.srcObject = entry.stream;
     peers.set(peer.id, entry);
@@ -3834,7 +3800,18 @@ function ensurePeer(peer) {
       entry.e2eePub = peer.e2eePub; entry.e2eeSig = peer.e2eeSig;
     }
     if (peer.identityPub && !entry.identityPub) {
-      entry.identityPub = peer.identityPub; entry.identityFp = peer.identityFp || null;
+      entry.identityPub = peer.identityPub;
+      entry.identitySig = peer.identitySig || null;
+      entry.identityNonce = peer.identityNonce || null;
+      entry.identityTs = peer.identityTs || null;
+    } else if (peer.identityPub && entry.identityPub &&
+        identityKeyOf(peer.identityPub) !== identityKeyOf(entry.identityPub)) {
+      // تعویض هویت وسط تماس: مقدار تازه پذیرفته نمی‌شود و هشدار می‌آید.
+      if (!entry.identityChanged) {
+        entry.identityChanged = true;
+        setStatusKey("identityChanged", { name: entry.name });
+        renderPeople();
+      }
     }
     if (peer.e2eePlain !== undefined) entry.e2eePlain = !!peer.e2eePlain;
     if (peer.e2eeCapable !== undefined) entry.e2eeCapable = !!peer.e2eeCapable;
@@ -4190,6 +4167,46 @@ function applyRoomSettings(s) {
   if (!roomSettings.chatOn) $("chatSheet").hidden = true;
   syncMore(); syncSettingsSheet();
 }
+var offConsent = false;         // رضایت صریح ادامه‌ی بدون رمزنگاری در این اتاق
+var settingsConsentInFlight = false;
+// اعمال تنظیمات اتاق با رضایت مهمان برای خاموش‌شدن رمزنگاری و سنجش
+// امضای میزبان وقتی آمده باشد. sync بی‌امضا هم از همین مسیر می‌گذرد تا
+// متن باز/رمز قاطی نشود.
+async function applySettingsWithConsent(s, sigInfo) {
+  if (!s) return;
+  var wasE2ee = roomSettings.e2ee, wasPublic = roomSettings.publicRoom;
+  var securityChange = !!s.e2ee !== wasE2ee || !!s.publicRoom !== wasPublic;
+  if (securityChange && sigInfo && sigInfo.sig && !isHost) {
+    var hostEntry = peers.get(hostId);
+    var hostPub = hostEntry && hostEntry.identityPub;
+    var verified = !!(hostPub && await KhrasE2EE.verifyIdentity(hostPub,
+      sigInfo.sig, KhrasE2EE.settingsSigPayload(room, !!s.e2ee,
+        !!s.publicRoom, sigInfo.nonce, sigInfo.ts)));
+    if (!verified || (hostEntry && hostEntry.identityChanged)) {
+      setStatusKey("settingsBad");
+      var safe = Object.assign({}, s, { e2ee: wasE2ee, publicRoom: wasPublic });
+      applyRoomSettings(safe); syncE2eeBadge();
+      return;
+    }
+  }
+  if (wasE2ee && !s.e2ee && !isHost && joinedRoom && !offConsent) {
+    if (settingsConsentInFlight) return;
+    settingsConsentInFlight = true;
+    // تا تصمیم کاربر، ارسال رمزنگاری‌شده می‌ایستد؛ باز فرستاده نمی‌شود.
+    epochStale = true; KhrasE2EE.setEpochStale(true);
+    workerPost({ type: "stale", stale: true }); syncE2eeBadge();
+    var ok = await askPlainContinue("e2eeOffConsent");
+    settingsConsentInFlight = false;
+    if (ok === null) return;
+    if (!ok) { leaving = true; location.href = lobbyUrl(); return; }
+    offConsent = true;
+  }
+  if (s.e2ee) offConsent = false;
+  applyRoomSettings(s);
+  if (wasE2ee !== roomSettings.e2ee) onE2eeToggled(roomSettings.e2ee);
+  syncE2eeBadge();
+  if (wasPublic !== roomSettings.publicRoom) scheduleRotate();
+}
 function currentSettings() {
   var s = settingsMode === "room" ? roomSettings : presetSettings;
   return s || { locked: false, maxPeers: 8, chatOn: true, e2ee: true, publicRoom: false };
@@ -4229,7 +4246,7 @@ function syncSettingsSheet() {
       settingsMode === "room" && s.hasPassword ? "••••••" : t("roomPasswordPh");
   }
 }
-function changeSettings(patch) {
+async function changeSettings(patch) {
   var s = Object.assign({}, currentSettings(), patch);
   s.maxPeers = Math.min(8, Math.max(2, s.maxPeers));
   if (settingsMode === "room") {
@@ -4238,7 +4255,18 @@ function changeSettings(patch) {
     applyRoomSettings(s);
     if (wasE2ee !== roomSettings.e2ee) onE2eeToggled(roomSettings.e2ee);
     if (ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({ type: "settings", settings: s }));
+      var out = { type: "settings", settings: s };
+      if (e2eeIdentity && e2eeIdentity.signingKey) {
+        try {
+          var nonce = KhrasE2EE.b64uEncode(crypto.getRandomValues(new Uint8Array(16)));
+          var ts = Date.now();
+          out.settingsNonce = nonce; out.settingsTs = ts;
+          out.settingsSig = await KhrasE2EE.signIdentity(
+            e2eeIdentity.signingKey,
+            KhrasE2EE.settingsSigPayload(room, !!s.e2ee, !!s.publicRoom, nonce, ts));
+        } catch (e) { /* سرور تغییر بی‌امضا را رد می‌کند؛ sync برمی‌گرداند */ }
+      }
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify(out));
     }
   } else {
     presetSettings = s;
@@ -4273,7 +4301,24 @@ function renderPeople() {
     list.appendChild(div);
   }
   row(myName + " (" + t("you") + ")", isHost ? t("hostTag") : "", null);
-  peers.forEach(function (entry, id) { row(entry.name, id === hostId ? t("hostTag") : "", id); });
+  peers.forEach(function (entry, id) {
+    var tag = id === hostId ? t("hostTag") : "";
+    if (entry.identityChanged) tag = (tag ? tag + " · " : "") + t("identityChangedTag");
+    row(entry.name, tag, id);
+    if (entry.identityChanged) {
+      var list = $("peopleList");
+      var div = list.lastElementChild;
+      var trustBtn = document.createElement("button");
+      trustBtn.type = "button"; trustBtn.className = "transfer";
+      trustBtn.textContent = t("trustIdentity");
+      trustBtn.onclick = function () {
+        trustPin(entry.name, entry.identityPub, id === hostId);
+        entry.identityChanged = false;
+        renderPeople(); syncE2eeBadge(); scheduleRotate(true);
+      };
+      if (div) div.appendChild(trustBtn);
+    }
+  });
 }
 function connectWs(isReconnect) {
   var proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -4282,12 +4327,21 @@ function connectWs(isReconnect) {
   sock.onopen = async function () {
     if (ws !== sock) { try { sock.close(); } catch (e) {} return; }
     var resumeToken = null;
-    try { resumeToken = sessionStorage.getItem("khras-resume:" + room); } catch (e) {}
+    try {
+      var savedResume = JSON.parse(localStorage.getItem("khras-resume:" + room) || "null");
+      if (savedResume && savedResume.t && savedResume.exp > Date.now()) {
+        resumeToken = savedResume.t;
+      } else {
+        localStorage.removeItem("khras-resume:" + room);
+        resumeToken = sessionStorage.getItem("khras-resume:" + room);
+      }
+    } catch (e) {}
     var joinMsg = { type: "join", name: myName, settings: presetSettings,
       roomPassword: lobbyPassword, resumeToken: resumeToken,
       e2eePub: e2eeIdentity ? e2eeIdentity.pubJwk : null,
       e2eeSig: null,
       e2eePlain: plainMode || plainConsent,
+      plainConsent: !!plainConsent,
       e2eeCapable: e2eeSupported };
     if (e2eeIdentity && e2eeIdentity.signingKey) {
       // امضای تازه برای هر ورود/بازگشت: اتاق+اسم+کلید ECDH+نانس+زمان.
@@ -4315,7 +4369,11 @@ function connectWs(isReconnect) {
       joinedRoom = true; // از اینجا به بعد انتشار مجاز است، نه در لابی
       myId = msg.id; myToken = msg.token; myJoinedAt = msg.joinedAt || Date.now();
       if (msg.resumeToken) {
-        try { sessionStorage.setItem("khras-resume:" + room, msg.resumeToken); } catch (e) {}
+        try {
+          localStorage.setItem("khras-resume:" + room, JSON.stringify(
+            { t: msg.resumeToken, exp: Date.now() + 55 * 60 * 1000 }));
+          sessionStorage.removeItem("khras-resume:" + room);
+        } catch (e) {}
       }
       isHost = !!msg.host; hostId = msg.hostId; roomLocked = !!msg.locked;
       usageInfo = isHost ? (msg.usage || null) : null; renderUsage();
@@ -4345,7 +4403,7 @@ function connectWs(isReconnect) {
           .then(function (continuePlain) {
             var pending = pendingWelcome; pendingWelcome = null;
             if (continuePlain === null) return;
-            if (!continuePlain) { leaving = true; location.href = location.pathname; return; }
+            if (!continuePlain) { leaving = true; location.href = lobbyUrl(); return; }
             // وسط تماس برگشت به باز ممکن نیست؛ با رضایت صریح دوباره وارد می‌شویم
             // تا میزبان/بقیه از اول نشان «بدون رمزنگاری» را ببینند.
             plainConsent = true; plainMode = true;
@@ -4355,6 +4413,18 @@ function connectWs(isReconnect) {
             if (oldSock) { try { oldSock.close(); } catch (e) {} }
             connectWs(true);
           });
+      } else if (!roomIsE2ee() && e2eeWanted() && !isHost && !offConsent) {
+        // ورود به اتاق بدون رمزنگاری رضایت صریح می‌خواهد، پیش از رسانه.
+        var welcomePeers = msg.peers, welcomeReconnect = isReconnect;
+        askPlainContinue("e2eeOffJoinConsent").then(function (ok) {
+          if (ok === null) return;
+          if (!ok) { leaving = true; location.href = lobbyUrl(); return; }
+          offConsent = true;
+          epochStale = false; KhrasE2EE.setEpochStale(false);
+          workerPost({ type: "stale", stale: false });
+          syncE2eeBadge();
+          beginSfu(welcomePeers, welcomeReconnect);
+        });
       } else {
         if (roomIsE2ee() && plainConsent) plainMode = true;
         if (canEncrypt()) {
@@ -4389,6 +4459,17 @@ function connectWs(isReconnect) {
       setTimeout(function () { $("passwordInput").focus(); }, 250);
     }
     else if (msg.type === "pending") {
+      if (document.body.classList.contains("incall") && pc) {
+        // برگشت به صف تأیید وسط تماس: رسانه می‌ایستد تا تأیید تازه.
+        joinedRoom = false;
+        try { pc.close(); } catch (e) {}
+        pc = null; sessionId = null;
+        peers.forEach(function (entry) {
+          if (entry.screenTile) entry.screenTile.tile.remove();
+          entry.tile.remove();
+        });
+        peers.clear(); midOwner.clear(); updateCount();
+      }
       $("pendingText").textContent = t("pendingText");
       renderPendingFp();
       $("pendingSheet").hidden = false;
@@ -4396,7 +4477,7 @@ function connectWs(isReconnect) {
       if (!e2eeSupported && !plainConsent) {
         askPlainContinue("e2eeWarnUnsupported").then(function (continuePlain) {
           if (continuePlain === null) return;
-          if (!continuePlain) { leaving = true; location.href = location.pathname; return; }
+          if (!continuePlain) { leaving = true; location.href = lobbyUrl(); return; }
           plainConsent = true; plainMode = true;
           if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "e2ee-plain" }));
         });
@@ -4407,26 +4488,26 @@ function connectWs(isReconnect) {
       $("pendingSheet").hidden = true;
       leaving = true;
       setStatusKey("rejectedMsg");
-      setTimeout(function () { location.href = location.pathname; }, 2600);
+      setTimeout(function () { location.href = lobbyUrl(); }, 2600);
     }
     else if (msg.type === "approval-timeout") {
       cancelPlainWarn();
       $("pendingSheet").hidden = true;
       leaving = true;
       setStatusKey("approvalTimeout");
-      setTimeout(function () { location.href = location.pathname; }, 2600);
+      setTimeout(function () { location.href = lobbyUrl(); }, 2600);
     }
     else if (msg.type === "host-left") {
       cancelPlainWarn();
       $("pendingSheet").hidden = true;
       leaving = true;
       setStatusKey(msg.reason === "password-changed" ? "passwordChangedPending" : "hostLeftMsg");
-      setTimeout(function () { location.href = location.pathname; }, 2600);
+      setTimeout(function () { location.href = lobbyUrl(); }, 2600);
     }
     else if (msg.type === "banned") {
       cancelPlainWarn();
       kickedOut = true; leaving = true;
-      try { sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
+      try { localStorage.removeItem("khras-resume:" + room); sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
       setStatusKey("bannedMsg");
       setTimeout(function () { location.reload(); }, 2600);
     }
@@ -4437,7 +4518,7 @@ function connectWs(isReconnect) {
       $("pendingSheet").hidden = true;
       leaving = true;
       setStatusKey("identityBad");
-      setTimeout(function () { location.href = location.pathname; }, 2600);
+      setTimeout(function () { location.href = lobbyUrl(); }, 2600);
     }
     else if (msg.type === "plain-rejected") { setStatusKey("plainRejected"); }
     else if (msg.type === "join-queue") { renderApproveQueue(msg.queue || []); }
@@ -4476,7 +4557,7 @@ function connectWs(isReconnect) {
     }
     else if (msg.type === "chat") { addChat(msg); }
     else if (msg.type === "sync") {
-      if (msg.settings) applyRoomSettings(msg.settings);
+      if (msg.settings) applySettingsWithConsent(msg.settings, null);
       if (msg.hostId) {
         hostId = msg.hostId; isHost = hostId === myId; syncMore(); renderPeople();
       }
@@ -4518,15 +4599,12 @@ function connectWs(isReconnect) {
     }
     else if (msg.type === "room-settings") {
       var wasLocked = roomLocked;
-      var wasPublic = roomSettings.publicRoom;
-      var wasE2ee2 = roomSettings.e2ee;
-      applyRoomSettings(msg.settings);
-      if (wasE2ee2 !== roomSettings.e2ee) onE2eeToggled(roomSettings.e2ee);
-      syncE2eeBadge();
-      if (wasPublic !== roomSettings.publicRoom) scheduleRotate();
-      if (roomLocked !== wasLocked) {
-        setStatusKey(roomLocked ? "lockedNow" : "unlockedNow");
-      }
+      applySettingsWithConsent(msg.settings, msg.settingsSig || null)
+        .then(function () {
+          if (roomLocked !== wasLocked) {
+            setStatusKey(roomLocked ? "lockedNow" : "unlockedNow");
+          }
+        });
     }
     else if (msg.type === "room-locked") {
       roomLocked = !!msg.locked; roomSettings.locked = roomLocked; syncMore();
@@ -4548,12 +4626,24 @@ function connectWs(isReconnect) {
       leaving = true;
       setStatusKey(msg.type === "full" ? "roomFull" : msg.type === "locked" ? "roomLockedJoin" : "usageCap", { max: msg.max });
       setTimeout(function () {
-        location.href = location.pathname + "?room=" + encodeURIComponent(room);
+        location.href = lobbyUrl();
       }, 2600);
+    }
+    else if (msg.type === "e2ee-epoch-ack") { handleEpochAck(msg); }
+    else if (msg.type === "e2ee-epoch-request") { handleEpochRequest(msg); }
+    else if (msg.type === "settings-bad") {
+      setStatusKey("settingsBad");
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
+    }
+    else if (msg.type === "host-away" || msg.type === "idle-timeout") {
+      cancelPlainWarn();
+      leaving = true;
+      setStatusKey(msg.type === "host-away" ? "hostAway" : "idleTimeout");
+      setTimeout(function () { location.href = lobbyUrl(); }, 3200);
     }
     else if (msg.type === "kicked") {
       kickedOut = true; leaving = true;
-      try { sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
+      try { localStorage.removeItem("khras-resume:" + room); sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
       setStatusKey("kicked");
       setTimeout(function () { location.reload(); }, 2600);
     }
@@ -5136,12 +5226,27 @@ function renderApproveQueue(queue) {
   $("approveSub").textContent = t(first.e2eePlain || !first.e2eeCapable || !first.e2eePub
     ? "approveSubPlain" : "approveSub");
   var fpEl = $("approveFp");
-  if (first.identityFp) {
-    fpEl.textContent = t("approveFp") + " ";
-    var b = document.createElement("b"); b.textContent = first.identityFp;
-    fpEl.appendChild(b);
-    fpEl.hidden = false;
-  } else fpEl.hidden = true;
+  fpEl.hidden = true;
+  if (first.identityPub) {
+    var pinSt = pinStatusFor(first.name, first.identityPub, false);
+    first._pinChanged = pinSt.changed;
+    var queueId = first.id;
+    Promise.all([
+      KhrasE2EE.identityFingerprint(first.identityPub),
+      verifyPeerJoinSig(first),
+    ]).then(function (vals) {
+      if (!approveQueue.length || approveQueue[0].id !== queueId) return;
+      fpEl.textContent = t("approveFp") + " ";
+      var b = document.createElement("b"); b.textContent = vals[0] || "";
+      fpEl.appendChild(b);
+      if (pinSt.changed) {
+        fpEl.appendChild(document.createTextNode(" " + t("approveChanged")));
+      } else if (!vals[1]) {
+        fpEl.appendChild(document.createTextNode(" " + t("approveUnverified")));
+      }
+      fpEl.hidden = false;
+    }).catch(function () {});
+  }
   card.hidden = false;
   document.body.classList.add("approve-open");
   // پیام تکراری درخواست ورود حذف می‌شود؛ کارت خودش همان پیام است.
@@ -5166,6 +5271,8 @@ function renderApproveQueue(queue) {
 }
 $("approveYes").onclick = function () {
   if (approveQueue.length && ws && ws.readyState === 1) {
+    // تأیید میزبان یعنی اعتماد صریح به همین هویت؛ پین به‌روز می‌شود.
+    trustPin(approveQueue[0].name, approveQueue[0].identityPub, false);
     ws.send(JSON.stringify({ type: "approve", id: approveQueue[0].id }));
   }
 };
@@ -5196,11 +5303,11 @@ $("passwordInput").addEventListener("keydown", function (e) {
 });
 $("passwordCancel").onclick = function () {
   leaving = true;
-  location.href = location.pathname;
+  location.href = lobbyUrl();
 };
 $("pendingCancel").onclick = function () {
   leaving = true;
-  location.href = location.pathname;
+  location.href = lobbyUrl();
 };
 $("typePrivate").onclick = function () {
   changeSettings({ e2ee: true, publicRoom: false });
@@ -5318,12 +5425,44 @@ async function loadSigningKey() {
     return { pair: fresh, persistent: false };
   }
 }
+async function loadEcdhKey() {
+  // کلید ECDH پایدار: reload همان کلید را دارد و با توکن بازگشت بدون
+  // تأیید دوباره برمی‌گردد. خصوصی غیرقابل‌استخراج در IndexedDB می‌ماند.
+  var fresh = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  try {
+    var db = await idbOpenIdentity();
+    try {
+      var stored = await idbTx(db, "readonly", function (store) {
+        return store.get("ecdh-v1");
+      });
+      var valid = function (v) {
+        return v && v.privateKey && v.publicKey &&
+          v.privateKey.type === "private" && v.publicKey.type === "public" &&
+          v.privateKey.algorithm && v.privateKey.algorithm.name === "ECDH" &&
+          v.privateKey.algorithm.namedCurve === "P-256" &&
+          v.privateKey.usages && v.privateKey.usages.indexOf("deriveBits") >= 0;
+      };
+      if (valid(stored)) return { pair: stored, persistent: true };
+      var winner = await idbTx(db, "readwrite", function (store) {
+        var getReq = store.get("ecdh-v1");
+        getReq.onsuccess = function () {
+          if (!getReq.result) store.put(fresh, "ecdh-v1");
+        };
+        return getReq;
+      });
+      if (valid(winner)) return { pair: winner, persistent: true };
+      return { pair: fresh, persistent: true };
+    } finally { try { db.close(); } catch (e) {} }
+  } catch (e) {
+    return { pair: fresh, persistent: false };
+  }
+}
 async function prepareE2eeIdentity() {
   // جفت‌کلیدها روی همین گوشی ساخته می‌شوند؛ کلید خصوصی هرگز بیرون نمی‌رود.
   if (e2eeIdentity || !e2eeSupported) return e2eeIdentity;
-  // کلید ECDH نشست و کلید امضا هر دو غیرقابل‌استخراج‌اند؛ فقط عمومی‌ها بیرون می‌روند.
-  var pair = await crypto.subtle.generateKey(
-    { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  var ecdh = await loadEcdhKey();
+  var pair = ecdh.pair;
   var pubJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
   var signing = await loadSigningKey();
   var idJwk = await crypto.subtle.exportKey("jwk", signing.pair.publicKey);
@@ -5334,7 +5473,7 @@ async function prepareE2eeIdentity() {
     signingKey: signing.pair.privateKey,
     identityPubJwk: identityPubJwk,
     identityFp: await KhrasE2EE.identityFingerprint(identityPubJwk),
-    identityPersistent: signing.persistent,
+    identityPersistent: signing.persistent && ecdh.persistent,
   };
   return e2eeIdentity;
 }
@@ -5351,33 +5490,22 @@ function renderPendingFp() {
   el.hidden = false;
 }
 async function verifyPeerPub(peer) {
-  // لنگر اعتماد تأیید میزبان + هویت امضاشده‌ی پین‌شده است: کلید دوره فقط
-  // برای عضوی رمز می‌شود که سرور هویتش را با کلید ECDHش پین کرده باشد.
-  return !!(peer && peer.e2eePub && peer.e2eePub.x && peer.e2eePub.y &&
-    peer.identityPub && peer.identityPub.x && peer.identityPub.y);
+  // کلید دوره فقط برای عضوی که امضای ورودش را خودمان سنجیده‌ایم و
+  // هویتش نسبت به پین دستگاه عوض نشده باشد.
+  if (!peer || peer.identityChanged || !peer.e2eePub || !peer.e2eePub.x ||
+      !peer.e2eePub.y || !peer.identityPub || !peer.identityPub.x ||
+      !peer.identityPub.y) return false;
+  if (peer.joinSigPromise) return !!(await peer.joinSigPromise);
+  if (peer.joinSigOk !== undefined) return !!peer.joinSigOk;
+  return verifyPeerJoinSig(peer);
 }
-async function wrapKeyFor(peer, epochId, epochKey) {
-  var theirPub = await crypto.subtle.importKey("jwk", peer.e2eePub,
-    { name: "ECDH", namedCurve: "P-256" }, false, []);
-  var shared = await crypto.subtle.deriveBits(
-    { name: "ECDH", public: theirPub }, e2eeIdentity.privateKey, 256);
-  var wrapRaw = await KhrasE2EE.hkdf(new Uint8Array(shared), "epoch-wrap:" + epochId, 16);
-  var wrapKey = await crypto.subtle.importKey("raw", wrapRaw, "AES-GCM", false, ["encrypt"]);
-  var iv = crypto.getRandomValues(new Uint8Array(12));
-  var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, wrapKey, epochKey);
-  return { iv: KhrasE2EE.b64uEncode(iv), ct: KhrasE2EE.b64uEncode(new Uint8Array(ct)) };
+async function wrapKeyFor(peer, epochId, epochKey, seq) {
+  return KhrasE2EE.wrapEpochKey(e2eeIdentity.privateKey, peer.e2eePub,
+    epochKey, { room: room, from: myId, to: peer.id, epoch: epochId, seq: seq });
 }
 async function unwrapEpoch(msg, senderPeer) {
-  var theirPub = await crypto.subtle.importKey("jwk", senderPeer.e2eePub,
-    { name: "ECDH", namedCurve: "P-256" }, false, []);
-  var shared = await crypto.subtle.deriveBits(
-    { name: "ECDH", public: theirPub }, e2eeIdentity.privateKey, 256);
-  var wrapRaw = await KhrasE2EE.hkdf(new Uint8Array(shared), "epoch-wrap:" + msg.epoch, 16);
-  var wrapKey = await crypto.subtle.importKey("raw", wrapRaw, "AES-GCM", false, ["decrypt"]);
-  var pt = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: KhrasE2EE.b64uDecode(msg.iv) }, wrapKey,
-    KhrasE2EE.b64uDecode(msg.ct));
-  return new Uint8Array(pt);
+  return KhrasE2EE.unwrapEpochKey(e2eeIdentity.privateKey, senderPeer.e2eePub,
+    msg, { room: room, from: msg.from, to: myId, epoch: msg.epoch, seq: msg.seq });
 }
 
 // توزیع‌کننده‌ی کلید دوره: میزبان اگر توانمند و دارای راز باشد، وگرنه
@@ -5388,7 +5516,8 @@ function distributorId() {
     candidates.push({ id: myId, joinedAt: myJoinedAt || 0, host: isHost });
   }
   peers.forEach(function (entry) {
-    if (entry.e2eeCapable && !entry.e2eePlain && entry.e2eePub && entry.identityPub) {
+    if (entry.e2eeCapable && !entry.e2eePlain && entry.e2eePub && entry.identityPub &&
+        !entry.identityChanged && entry.joinSigOk !== false) {
       candidates.push({ id: entry.id, joinedAt: entry.joinedAt || 0, host: entry.id === hostId });
     }
   });
@@ -5426,7 +5555,7 @@ async function rotateEpoch() {
       if (entry.e2eePlain || !entry.e2eeCapable || !entry.e2eePub) continue;
       try {
         if (!(await verifyPeerPub(entry))) continue; // بی‌هویت پین‌شده کلید دوره نمی‌گیرد
-        var wrapped = await wrapKeyFor(entry, epochId, epochKey);
+        var wrapped = await wrapKeyFor(entry, epochId, epochKey, seq);
         // هر بسته‌ی دوره با هویت دستگاه توزیع‌کننده امضا می‌شود؛ بی‌امضا فرستاده نمی‌شود.
         var sig = await KhrasE2EE.signIdentity(e2eeIdentity.signingKey,
           KhrasE2EE.epochSigPayload(room, myId, entry.id, epochId, seq,
@@ -5438,10 +5567,7 @@ async function rotateEpoch() {
     setEpochEverywhere(epochId, epochKey);
     epochSeqOut = seq;
     wrappedAll.forEach(function (w) {
-      if (peers.has(w.id) && ws && ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: "e2ee-epoch", to: w.id,
-          epoch: epochId, seq: seq, iv: w.wrapped.iv, ct: w.wrapped.ct, sig: w.sig }));
-      }
+      sendEpochTracked(w, epochId, seq);
     });
     updateVerifyCode();
   } finally {
@@ -5449,6 +5575,66 @@ async function rotateEpoch() {
     if (rotateAgain) { rotateAgain = false; scheduleRotate(true); }
   }
 }
+var pendingEpochAcks = new Map(); // id -> {epoch,seq,iv,ct,sig,attempts,timer}
+function sendEpochTracked(w, epochId, seq) {
+  if (!peers.has(w.id) || !ws || ws.readyState !== 1) return;
+  var prev = pendingEpochAcks.get(w.id);
+  if (prev) clearTimeout(prev.timer);
+  var rec = { epoch: epochId, seq: seq, iv: w.wrapped.iv, ct: w.wrapped.ct,
+              sig: w.sig, attempts: 0, timer: null };
+  pendingEpochAcks.set(w.id, rec);
+  var sendOnce = function () {
+    if (pendingEpochAcks.get(w.id) !== rec) return;
+    if (!peers.has(w.id) || !ws || ws.readyState !== 1) {
+      pendingEpochAcks.delete(w.id); return;
+    }
+    ws.send(JSON.stringify({ type: "e2ee-epoch", to: w.id,
+      epoch: rec.epoch, seq: rec.seq, iv: rec.iv, ct: rec.ct, sig: rec.sig }));
+    rec.attempts += 1;
+    if (rec.attempts > 5) {
+      // رسید نیامد: دوره‌ی تازه برای همه، نه گیرکردن بی‌صدا.
+      pendingEpochAcks.delete(w.id);
+      scheduleRotate(true);
+      return;
+    }
+    rec.timer = setTimeout(sendOnce, 2500 * Math.pow(2, rec.attempts - 1));
+  };
+  sendOnce();
+}
+function handleEpochAck(msg) {
+  var rec = pendingEpochAcks.get(msg.from);
+  if (rec && rec.epoch === (msg.epoch >>> 0) && rec.seq === msg.seq) {
+    clearTimeout(rec.timer);
+    pendingEpochAcks.delete(msg.from);
+  }
+}
+var lastEpochRequestRotate = 0;
+function handleEpochRequest(msg) {
+  if (distributorId() !== myId) return;
+  var now = Date.now();
+  if (now - lastEpochRequestRotate < 3000) return;
+  lastEpochRequestRotate = now;
+  scheduleRotate(true);
+}
+function sendEpochAck(to, epoch, seq) {
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: "e2ee-epoch-ack", to: to,
+      epoch: epoch, seq: seq }));
+  }
+}
+var lastEpochRequestSent = 0;
+function requestEpoch() {
+  var dist = distributorId();
+  if (!dist || dist === myId || !ws || ws.readyState !== 1) return;
+  var now = Date.now();
+  if (now - lastEpochRequestSent < 4000) return;
+  lastEpochRequestSent = now;
+  ws.send(JSON.stringify({ type: "e2ee-epoch-request", to: dist }));
+}
+// نگهبان کلید گمشده: تا وقتی دوره کهنه است، از توزیع‌کننده دوباره می‌خواهیم.
+setInterval(function () {
+  if (epochStale && canEncrypt() && joinedRoom) requestEpoch();
+}, 6000);
 async function handleEpochMsg(msg) {
   if (!canEncrypt() || !e2eeIdentity) return;
   var sender = peers.get(msg.from);
@@ -5456,7 +5642,11 @@ async function handleEpochMsg(msg) {
   if (distributorId() !== msg.from) return; // فقط توزیع‌کننده کلید دوره می‌دهد
   // شماره‌ی دوره الزامی است؛ نبودن یا کهنه بودنش یعنی رد.
   if (!Number.isInteger(msg.seq) || msg.seq < 1) return;
-  if (msg.seq <= (epochSeqIn[msg.from] || 0)) return;
+  if (sender.identityChanged) return;
+  if (msg.seq <= (epochSeqIn[msg.from] || 0)) {
+    sendEpochAck(msg.from, msg.epoch, msg.seq); // تکراری: رسید دوباره
+    return;
+  }
   if (!(await verifyPeerPub(sender))) return;
   // امضای توزیع‌کننده با هویت پین‌شده‌ی همان عضو سنجیده می‌شود؛ بی‌امضا یا
   // امضای بد (حتی از سرور) رد است و شماره‌ی دوره را هم نمی‌سوزاند.
@@ -5464,32 +5654,36 @@ async function handleEpochMsg(msg) {
     KhrasE2EE.epochSigPayload(room, msg.from, myId, msg.epoch, msg.seq,
       msg.iv, msg.ct));
   if (!sigOk) return;
-  if (msg.seq <= (epochSeqIn[msg.from] || 0)) return;
-  // شماره پس از احراز و بدون await بین سنجش و ثبت رزرو می‌شود تا دوره‌ی
-  // کهنه روی دوره‌ی تازه ننشیند.
-  epochSeqIn[msg.from] = msg.seq;
   try {
     var epochKey = await unwrapEpoch(msg, sender);
-    // وسط بازکردن، توزیع‌کننده عوض شده باشد دوره‌ی او دیگر پذیرفته نیست.
-    if (epochKey.length === 32 && distributorId() === msg.from &&
-        epochSeqIn[msg.from] === msg.seq) {
-      setEpochEverywhere(msg.epoch, epochKey);
-      updateVerifyCode();
+    // شماره فقط پس از بازشدن موفق ثبت می‌شود؛ بسته‌ی خراب شماره را
+    // نمی‌سوزاند و درخواست دوباره فرستاده می‌شود.
+    if (msg.seq <= (epochSeqIn[msg.from] || 0)) {
+      sendEpochAck(msg.from, msg.epoch, msg.seq);
+      return;
     }
-  } catch (e) { /* بسته‌ی خراب/جعلی نادیده گرفته می‌شود */ }
+    if (epochKey.length === 32 && distributorId() === msg.from) {
+      epochSeqIn[msg.from] = msg.seq;
+      setEpochEverywhere(msg.epoch, epochKey);
+      sendEpochAck(msg.from, msg.epoch, msg.seq);
+      updateVerifyCode();
+    } else {
+      requestEpoch();
+    }
+  } catch (e) { requestEpoch(); }
 }
 async function updateVerifyCode() {
   var el = $("verifyCode");
   if (!el) return;
   if (!roomIsE2ee() || plainMode || !e2eeIdentity) { el.textContent = ""; return; }
-  var pubs = [e2eeIdentity.pubJwk.x + "." + e2eeIdentity.pubJwk.y];
+  var pubs = [e2eeIdentity.identityPubJwk];
   peers.forEach(function (entry) {
-    if (entry.e2eePub && entry.e2eeCapable && !entry.e2eePlain) pubs.push(entry.e2eePub.x + "." + entry.e2eePub.y);
+    if (entry.identityPub && entry.e2eeCapable && !entry.e2eePlain) {
+      pubs.push(entry.identityPub);
+    }
   });
-  pubs.sort();
-  var digest = await crypto.subtle.digest("SHA-256", KhrasE2EE.utf8(pubs.join("|")));
-  var n = new DataView(digest).getUint32(0) % 1000000;
-  el.textContent = t("verifyCode") + ": " + String(n).padStart(6, "0") +
+  var code = await KhrasE2EE.roomVerifyCode(room, pubs);
+  el.textContent = t("verifyCode") + ": " + code +
     (e2eeIdentity.identityFp
       ? " · " + t("identityMine") + " " + e2eeIdentity.identityFp +
         (e2eeIdentity.identityPersistent ? "" : " " + t("identitySession"))
@@ -5912,7 +6106,404 @@ $("nativeShareBtn").onclick = async function () {
 $("shareBtn").onclick = openShare;
 $("inviteBtn").onclick = openShare;
 $("leaveBtn").onclick = function () { leaving = true; location.reload(); };
-</script>
-</body>
-</html>`;
-
+`;
+const APP_CSS = `
+  @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-FD-Regular.woff2) format("woff2"); font-weight:400; font-display:swap; }
+  @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-FD-Bold.woff2) format("woff2"); font-weight:600 900; font-display:swap; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  :root { --line:#232323; --foam:#f5f5f5; --mist:#9a9a9a; --amber:#ffb84d; --amber-ink:#3a2403; --red:#ff6b5e; }
+  html[lang="en"] body { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { margin:0; font-family:Vazirmatn,system-ui,Tahoma,sans-serif; color:var(--foam);
+         height:100dvh; overflow:hidden; display:flex; flex-direction:column; background:#000; }
+  header { position:fixed; top:0; inset-inline:0; z-index:20; pointer-events:none;
+           padding:calc(10px + env(safe-area-inset-top)) 16px 34px;
+           display:flex; align-items:center; gap:10px;
+           background:linear-gradient(to bottom, rgba(0,0,0,.72), rgba(0,0,0,0)); }
+  .mark { width:26px; height:26px; position:relative; flex:none; }
+  .mark i { position:absolute; border-radius:50%; border:2.5px solid var(--amber); }
+  .mark i:nth-child(1) { width:12px; height:12px; top:0; inset-inline-start:0; }
+  .mark i:nth-child(2) { width:12px; height:12px; bottom:0; inset-inline-end:0; border-color:#f5f5f5; }
+  .mark i:nth-child(3) { width:5px; height:5px; top:10px; inset-inline-start:10px; background:var(--foam); border:0; }
+  header h1 { font-size:17px; margin:0; letter-spacing:-.5px; text-shadow:0 1px 8px rgba(0,0,0,.8); }
+  header h1 small { display:none; }
+  #status { display:none; margin-inline-start:auto; color:var(--mist); font-size:13px; text-align:end; }
+  body.incall #status { display:block; }
+  #langBtn { flex:none; pointer-events:auto; margin-inline-start:auto; background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.18); color:var(--foam);
+             border-radius:999px; padding:7px 14px; font-size:13px; font-weight:700; min-height:44px; }
+  body.incall #langBtn { margin-inline-start:0; }
+  main { flex:1; min-height:0; padding:0; width:100%; display:flex; flex-direction:column; }
+  #joinBox { position:fixed; inset:0; z-index:1; background:#000; }
+  #joinBox[hidden] { display:none; }
+  #joinBox::after { content:""; position:absolute; inset-inline:0; bottom:0; height:46dvh;
+             background:linear-gradient(to top, rgba(0,0,0,.82), rgba(0,0,0,0));
+             pointer-events:none; }
+  input { width:100%; padding:14px 16px; border-radius:999px; border:1px solid rgba(255,255,255,.18);
+          background:rgba(10,10,10,.78); color:var(--foam); font-size:16px; font-family:inherit; outline:none;
+          text-align:center; }
+  input:focus { border-color:var(--amber); }
+  button { border:0; cursor:pointer; font-family:inherit; color:var(--foam);
+           background:#161616; border-radius:999px; padding:13px 20px; font-size:15px; }
+  button:active { transform:scale(.97); }
+  button.primary { background:var(--amber); color:var(--amber-ink); width:100%;
+                   font-weight:800; font-size:16px; padding:15px; border-radius:999px;
+                   display:flex; align-items:center; justify-content:center; gap:9px;
+                   box-shadow:0 10px 30px rgba(0,0,0,.55); }
+  button.primary svg { width:21px; height:21px; }
+  button.primary:disabled { opacity:.55; }
+  #previewWrap { position:absolute; inset:0; overflow:hidden; background:#000; }
+  #preview { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  #preview.rear { transform:none; }
+  .flipFab { position:absolute; z-index:30; width:48px; height:48px; padding:0; border-radius:50%;
+             display:flex; align-items:center; justify-content:center; color:var(--amber);
+             background:rgba(10,10,10,.72); border:1.5px solid rgba(255,184,77,.75);
+             box-shadow:0 8px 24px rgba(0,0,0,.6); backdrop-filter:blur(6px); }
+  .flipFab svg { width:24px; height:24px; }
+  .flipFab:disabled { opacity:.55; }
+  /* دکمه‌ی چرخش داخل جریان نوار لابی است تا هیچ‌وقت روی قرص‌ها نیفتد */
+  #lobbyFlipBtn { position:relative; align-self:flex-end; flex:none; width:52px; height:52px; }
+  /* دکمه‌ی چرخش کنار اسم و سمت راست آن است، در همه‌ی حالت‌ها */
+  .tile.local .label .flipFab { position:static; flex:none; width:44px; height:44px; }
+  .tile.local .label .flipFab svg { width:23px; height:23px; }
+  #previewEmpty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+                  background:radial-gradient(circle at 50% 42%, #141414, #000 72%); }
+  #previewEmpty span { width:110px; height:110px; border-radius:50%; border:3px solid var(--amber);
+             background:rgba(255,184,77,.08); display:flex; align-items:center; justify-content:center;
+             font-size:48px; font-weight:800; color:var(--amber); }
+  #lobbyBar { position:absolute; z-index:5; inset-inline:0;
+              bottom:calc(16px + env(safe-area-inset-bottom));
+              width:min(430px, calc(100vw - 28px)); margin:0 auto;
+              display:flex; flex-direction:column; gap:10px; }
+  #lobbyToggles { display:flex; gap:9px; }
+  #lobbyToggles button { flex:1; display:flex; align-items:center; justify-content:center; gap:8px;
+                  padding:12px; border-radius:999px; font-size:14.5px; font-weight:700;
+                  background:rgba(14,14,14,.82); border:1px solid rgba(255,255,255,.16); }
+  #lobbyToggles button.active { border-color:var(--amber); color:var(--amber); background:rgba(58,36,3,.82); }
+  #lobbyToggles button .st { font-size:12px; color:var(--mist); }
+  #lobbyToggles button.active .st { color:var(--amber); }
+  #lobbyE2eeBtn { display:flex; align-items:center; justify-content:center; gap:9px;
+                  padding:13px; border-radius:999px; font-size:15px; font-weight:800;
+                  font-family:inherit; cursor:pointer; color:#ff8a7a;
+                  background:rgba(14,14,14,.86); border:1.5px solid rgba(255,138,122,.65);
+                  backdrop-filter:blur(6px); }
+  #lobbyE2eeBtn svg { width:19px; height:19px; flex:none; }
+  #lobbyE2eeBtn .st { font-size:12.5px; font-weight:800; }
+  #lobbyE2eeBtn.active { color:#7be495; border-color:rgba(123,228,149,.75);
+                         background:rgba(10,32,18,.86); }
+  #joinBox #roomHint { text-align:center; margin:2px 0 0;
+             display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
+  #lobbySettingsBtn { display:inline-flex; align-items:center; gap:7px;
+             background:rgba(10,10,10,.78); border:1px solid rgba(255,255,255,.16);
+             border-radius:999px; padding:8px 16px; color:var(--mist);
+             font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; min-height:44px; }
+  #typePrivate, #typePublic { display:inline-flex; align-items:center; gap:6px; }
+  #typePrivate svg, #typePublic svg { width:15px; height:15px; flex:none; }
+  #roomHint .chip { display:inline-flex; align-items:center; gap:8px; background:rgba(10,10,10,.78);
+             border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:8px 16px;
+             color:var(--mist); font-size:13px; font-family:inherit; cursor:pointer; min-height:44px; }
+  #roomHint .chip.copied { border-color:var(--amber); color:var(--amber); }
+  #roomHint .chip .copyIcon { display:inline-flex; color:var(--amber); }
+  #roomHint .chip .copyIcon svg { width:15px; height:15px; }
+  #roomHint .chip b { color:var(--amber); letter-spacing:2px; font-size:14px;
+             font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; direction:ltr; }
+  #joinByCode { display:flex; gap:9px; }
+  #codeInput { flex:1; min-width:0; padding:12px 16px; font-size:15px; letter-spacing:1px; }
+  #codeInput::placeholder { letter-spacing:0; font-size:14px; }
+  #codeInput.invalid { border-color:var(--red); }
+  #codeJoinBtn { flex:none; padding:12px 18px; font-size:14.5px; font-weight:800;
+             color:var(--amber); background:rgba(58,36,3,.82);
+             border:1px solid rgba(255,184,77,.75); }
+  #codeError { margin:0; text-align:center; color:var(--red); font-size:13.5px; font-weight:700;
+             text-shadow:0 1px 8px rgba(0,0,0,.9); }
+  body.incall { overflow:hidden; height:100dvh; }
+  body.incall main { padding:0; max-width:none; }
+  body.incall header { position:fixed; top:0; inset-inline:0; z-index:20; pointer-events:none;
+              padding:calc(10px + env(safe-area-inset-top)) 16px 34px;
+              background:linear-gradient(to bottom, rgba(0,0,0,.72), rgba(0,0,0,0)); }
+  body.incall header h1 { font-size:17px; text-shadow:0 1px 8px rgba(0,0,0,.8); }
+  body.incall header h1 small { display:none; }
+  body.incall .mark { width:26px; height:26px; }
+  body.incall #status { color:#e8e8e8; background:rgba(0,0,0,.45); border-radius:999px;
+              padding:5px 13px; font-size:12.5px; max-width:55vw; white-space:nowrap;
+              overflow:hidden; text-overflow:ellipsis; }
+  #grid { position:fixed; inset:0; z-index:1; display:grid; gap:2px; background:#000;
+          grid-template-columns:1fr; grid-auto-rows:1fr; }
+  #grid[hidden] { display:none; }
+  #grid[data-cols="2"] { grid-template-columns:1fr 1fr; box-sizing:border-box;
+          padding-bottom:calc(92px + env(safe-area-inset-bottom)); }
+  #grid[data-cols="2"] .tile.last-row .label { bottom:12px; }
+  @media (orientation:landscape) { #grid[data-remotes="2"] { grid-template-columns:1fr 1fr; } }
+  #grid.spotlight { grid-template-columns:repeat(auto-fit,minmax(84px,1fr));
+                    grid-template-rows:1fr 104px; grid-auto-rows:104px; }
+  #grid.spotlight .tile.spot { grid-column:1/-1; }
+  #grid.audio-only .tile.spot { display:none; }
+  #grid.spotlight .tile.spot video { object-fit:contain; background:#000; }
+  .tile { position:relative; background:#050505; overflow:hidden; min-height:0; min-width:0;
+          transition:box-shadow .18s; }
+  .tile.span2 { grid-column:span 2; }
+  .tile.speaking { box-shadow:inset 0 0 0 3px var(--amber); z-index:3; }
+  .tile video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .tile.local video { transform:scaleX(-1); }
+  .tile.local.rear video { transform:none; }
+  .tile.local { order:99; }
+  .tile.local.pip, .tile.pip-remote { position:fixed; z-index:15; width:104px; aspect-ratio:3/4;
+              overflow:visible;
+              inset-inline-end:44px; bottom:calc(200px + env(safe-area-inset-bottom));
+              border-radius:18px; border:1.5px solid rgba(255,184,77,.75);
+              box-shadow:0 8px 28px rgba(0,0,0,.65);
+              touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none;
+              container-type:inline-size; }
+  .tile.local.pip.dragging, .tile.pip-remote.dragging { cursor:grabbing; }
+  /* اسم بیرون از تصویر کوچک، زیر آن و وسط است؛ هیچ‌وقت بریده نمی‌شود */
+  .tile.local.pip video, .tile.pip-remote video,
+  .tile.local.pip .empty, .tile.pip-remote .empty { border-radius:18px; }
+  .tile.local.pip .label, .tile.pip-remote .label { display:flex;
+              top:calc(100% + 8px); bottom:auto;
+              left:50%; right:auto; transform:translateX(-50%);
+              justify-content:center; padding:0; font-size:11.5px;
+              max-width:calc(100% + 110px); z-index:5; pointer-events:none; }
+  .tile.local.pip .label .flipFab { pointer-events:auto; }
+  .tile.local.pip .namePill, .tile.pip-remote .namePill { padding:4px 10px;
+              background:rgba(10,10,10,.78); border:1px solid rgba(255,184,77,.35); }
+  .pipResize { display:none; position:absolute; z-index:6; top:0; left:0; width:44px; height:44px;
+              cursor:nwse-resize; touch-action:none; }
+  .pipResize::before { content:""; position:absolute; top:7px; left:7px; width:14px; height:14px;
+              border-top:3px solid rgba(255,184,77,.9); border-left:3px solid rgba(255,184,77,.9);
+              border-top-left-radius:8px; filter:drop-shadow(0 1px 3px rgba(0,0,0,.8)); }
+  .tile.local.pip .pipResize, .tile.pip-remote .pipResize { display:block; }
+  .tile.local.pip .empty span, .tile.pip-remote .empty span { width:44px; height:44px; font-size:20px; border-width:2px; }
+  .tile.local.expanded { position:fixed; inset:0; z-index:14; }
+  .tile .empty { position:absolute; inset:0; z-index:1; display:flex; align-items:center; justify-content:center;
+              background:radial-gradient(circle at 50% 42%, #141414, #000 72%); }
+  .tile .empty span { width:96px; height:96px; border-radius:50%; border:3px solid var(--amber);
+             background:rgba(255,184,77,.08); display:flex; align-items:center; justify-content:center;
+             font-size:42px; font-weight:800; color:var(--amber); }
+  /* اسم همه‌ی کاشی‌ها پایین کاشی است، نه وسط و نه زیر آواتار؛
+     دکمه‌ی چرخش کنار اسم و سمت راست آن می‌نشیند (direction:ltr روی ردیف) */
+  .tile .label { position:absolute; z-index:2; bottom:12px; left:50%; transform:translateX(-50%);
+                 display:flex; gap:8px; justify-content:center; direction:ltr;
+                 align-items:center; font-size:13px; max-width:calc(100% - 16px);
+                 white-space:nowrap; }
+  .tile .namePill { display:flex; gap:7px; align-items:center; min-width:0;
+                 background:rgba(0,0,0,.55); padding:5px 13px; border-radius:999px;
+                 direction:rtl; }
+  html[lang="en"] .tile .namePill { direction:ltr; }
+  .tile .nameText { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;
+                 unicode-bidi:plaintext; }
+  .person .nm, #status, #toast span, .msg .who { unicode-bidi:plaintext; }
+  .tile.last-row .label { bottom:calc(104px + env(safe-area-inset-bottom)); }
+  /* ردیف اسم کاشی خودی بلندتر است (دکمه‌ی چرخش)؛ پایین‌تر می‌نشیند تا
+     قرص اسم با اسم بقیه‌ی ردیف آخر هم‌خط شود */
+  .tile.last-row.local:not(.pip) .label { bottom:calc(96px + env(safe-area-inset-bottom)); }
+  #grid[data-cols="2"] .tile .label { max-width:calc(100% - 12px); }
+  #grid.spotlight .tile .label { bottom:12px; }
+  #grid.spotlight .tile.local:not(.spot) .label { bottom:6px; }
+  .tile.local.expanded .label { bottom:calc(104px + env(safe-area-inset-bottom));
+                 top:auto; max-width:calc(100% - 24px); }
+  .dot { width:8px; height:8px; flex:none; border-radius:50%; background:var(--amber); }
+  .dot.on { background:#ffb84d; } .dot.off { background:var(--red); }
+  .tile .badges { position:absolute; z-index:2; top:calc(66px + env(safe-area-inset-top)); inset-inline-start:12px;
+                  display:flex; gap:6px; }
+  .tile .badge { background:rgba(0,0,0,.6); border:1px solid rgba(255,184,77,.55); color:var(--amber);
+                 border-radius:999px; padding:3px 10px; font-size:11.5px; font-weight:700; }
+  .tile .fly { position:absolute; z-index:4; bottom:18%; inset-inline-start:50%; font-size:44px;
+               pointer-events:none; animation:flyUp 2.4s ease-out forwards; }
+  @keyframes flyUp { 0%{transform:translate(-50%,0) scale(.6);opacity:0}
+                     15%{opacity:1} 100%{transform:translate(-50%,-46vh) scale(1.25);opacity:0} }
+  #waiting { position:fixed; z-index:14; inset-inline:0; bottom:calc(156px + env(safe-area-inset-bottom));
+              display:none; flex-direction:column; align-items:center; gap:10px; pointer-events:none; }
+  #waiting > span { background:rgba(10,10,10,.78); border:1px solid #2a2a2a; border-radius:999px;
+              padding:9px 18px; font-size:13.5px; color:#e8e8e8; }
+  /* تنها در اتاق: دعوت باید جلوی چشم باشد، نه ته منوی «بیشتر»؛
+     با آمدن اولین نفر کل #waiting (و این دکمه) پنهان می‌شود */
+  #inviteBtn { pointer-events:auto; display:inline-flex; align-items:center; gap:9px;
+              min-height:50px; padding:13px 26px; border-radius:999px; cursor:pointer;
+              background:var(--amber); color:var(--amber-ink); border:1px solid var(--amber);
+              font-family:inherit; font-size:16px; font-weight:800;
+              box-shadow:0 10px 30px rgba(0,0,0,.55); }
+  #inviteBtn svg { width:20px; height:20px; flex:none; }
+  /* toast سمت شروع صفحه می‌نشیند و پهنایش محدود است تا ستون PiP
+     (سمت پایان: تصویر + اسم + دکمه‌ی چرخش زیرش) هیچ‌وقت زیرش نرود */
+  #toast { position:fixed; z-index:60; inset-inline:0; bottom:calc(172px + env(safe-area-inset-bottom));
+              display:flex; justify-content:flex-start; pointer-events:none; padding:0 18px;
+              opacity:0; transform:translateY(8px); transition:opacity .25s, transform .25s; }
+  #toast.show { opacity:1; transform:none; }
+  /* تنها در اتاق PiP نیست؛ toast بالای قرص انتظار و دکمه‌ی دعوت، وسط صفحه */
+  body.alone #toast { bottom:calc(264px + env(safe-area-inset-bottom)); justify-content:center; }
+  body.alone #toast span { max-width:min(520px, calc(100vw - 36px)); }
+  body.approve-open #toast { bottom:calc(286px + env(safe-area-inset-bottom)); }
+  body:has(.sheetWrap:not([hidden])) #toast { bottom:auto; justify-content:center;
+              top:calc(74px + env(safe-area-inset-top)); }
+  body:has(.sheetWrap:not([hidden])) #toast span { max-width:min(520px, calc(100vw - 36px)); }
+  #toast span { background:rgba(16,16,16,.92); border:1px solid #333; border-radius:16px;
+              padding:11px 18px; font-size:13.5px; line-height:1.8; text-align:center;
+              max-width:min(420px, calc(100vw - 196px)); box-shadow:0 10px 32px rgba(0,0,0,.6); }
+  #controls { display:none; position:fixed; z-index:25; inset-inline:0;
+              bottom:calc(16px + env(safe-area-inset-bottom)); margin:0 auto;
+              gap:6px; justify-content:center; align-items:center;
+              width:fit-content; max-width:calc(100vw - 16px);
+              background:rgba(14,14,14,.85); border:1px solid rgba(255,255,255,.14);
+              border-radius:999px; padding:9px 12px; box-shadow:0 12px 36px rgba(0,0,0,.55); }
+  #controls button { position:relative; width:54px; height:54px; min-width:48px; min-height:48px; border-radius:50%;
+              display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+              background:#1c1c1c; color:var(--foam); padding:0; flex:none; }
+  #controls button svg { width:22px; height:22px; flex:none; }
+  #controls button small { font-size:9.5px; line-height:1; color:var(--mist); font-weight:600; }
+  #controls button .icon-off { display:none; }
+  #controls button.off { background:#3a1512; color:#ff8a7a; }
+  #controls button.off small { color:#ff8a7a; }
+  #controls button.off .icon-on { display:none; }
+  #controls button.off .icon-off { display:block; }
+  #leaveBtn { background:var(--red) !important; color:#2b0a06 !important; }
+  #leaveBtn small { color:#2b0a06 !important; font-weight:800; }
+  .unread { position:absolute; top:-2px; inset-inline-end:-2px; min-width:20px; height:20px;
+            background:var(--amber); color:var(--amber-ink); border-radius:999px;
+            font-size:11px; font-weight:800; display:none; align-items:center; justify-content:center; padding:0 5px; }
+  .unread.show { display:flex; }
+  .sheetWrap { position:fixed; inset:0; z-index:50; }
+  .sheetWrap[hidden] { display:none; }
+  .sheetWrap .backdrop { position:absolute; inset:0; background:rgba(0,0,0,.62); }
+  .sheetWrap .sheet { position:absolute; inset-inline:0; bottom:0; margin:0 auto;
+              width:100%; max-width:430px; background:#0d0d0d;
+              border:1px solid var(--line); border-bottom:0;
+              border-radius:28px 28px 0 0; padding:10px 22px calc(18px + env(safe-area-inset-bottom));
+              box-shadow:0 -14px 44px rgba(0,0,0,.7); text-align:center;
+              animation:sheetUp .28s cubic-bezier(.2,.9,.3,1); max-height:92dvh; overflow:auto; }
+  @keyframes sheetUp { from { transform:translateY(36px); opacity:.4; } }
+  .sheetWrap .handle { width:44px; height:5px; border-radius:99px; background:#333; margin:2px auto 14px; }
+  .sheetWrap h3 { margin:0 0 4px; font-size:18px; }
+  .sheetWrap .hint { margin:0 0 16px; color:var(--mist); font-size:13.5px; }
+  #qrCanvas { background:#fff; border-radius:18px; padding:12px; width:216px; height:216px; image-rendering:pixelated; }
+  #shareCode { margin:14px 0 4px; font-size:26px; font-weight:800; letter-spacing:4px; color:var(--amber); direction:ltr;
+             font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .codeLabel { color:var(--mist); font-size:12.5px; margin-bottom:16px; }
+  .actions { display:flex; flex-direction:column; gap:9px; }
+  .actions button[hidden] { display:none; }
+  .actions button { display:flex; align-items:center; justify-content:center; gap:9px;
+              width:100%; padding:14px; border-radius:16px; font-size:15px; font-weight:700;
+              background:#181818; border:1px solid var(--line); }
+  .actions button.amber { background:var(--amber); color:var(--amber-ink); border-color:var(--amber); }
+  .actions button.active { border-color:var(--amber); color:var(--amber); background:rgba(255,184,77,.1); }
+  .actions button.ghost { background:transparent; border-color:transparent; color:var(--mist); padding:10px; }
+  .actions button .st { margin-inline-start:auto; font-size:12.5px; color:var(--mist); font-weight:600; }
+  .actions button.active .st { color:var(--amber); }
+  #chatSheet .sheet { text-align:start; display:flex; flex-direction:column; height:min(72dvh,560px); }
+  /* جهت لیست ثابت است تا جای پیام‌ها در فارسی و انگلیسی یکی باشد:
+     پیام خودم همیشه راست، بقیه همیشه چپ */
+  #chatList { flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column;
+              gap:8px; padding:6px 2px 16px; direction:ltr; }
+  .msg { max-width:82%; background:#181818; border:1px solid var(--line); border-radius:16px;
+         padding:8px 13px; align-self:flex-start; text-align:left; }
+  .msg.me { align-self:flex-end; background:rgba(255,184,77,.14); border-color:rgba(255,184,77,.45); }
+  html[lang="fa"] .msg { text-align:right; }
+  .msg .who { font-size:11.5px; color:var(--amber); font-weight:700; margin-bottom:2px; }
+  .msg .txt { font-size:14.5px; line-height:1.8; white-space:pre-wrap; word-break:break-word;
+              unicode-bidi:plaintext; }
+  #chatEmpty { color:var(--mist); text-align:center; margin:auto; font-size:13.5px; line-height:1.9; }
+  #chatRow { display:flex; gap:8px; align-items:center; flex:none; padding-top:8px; }
+  #chatInput { margin:0; flex:1; min-width:0; }
+  #chatSend { background:var(--amber); color:var(--amber-ink); font-weight:800; border-radius:14px;
+              padding:14px 20px; flex:none; }
+  #reactBar { position:fixed; z-index:45; inset-inline:0; bottom:calc(92px + env(safe-area-inset-bottom));
+              display:none; justify-content:center; pointer-events:none; }
+  #reactBar.show { display:flex; }
+  #reactBar .inner { pointer-events:auto; display:flex; gap:4px; align-items:center;
+              background:rgba(14,14,14,.98); border:1px solid rgba(255,255,255,.16);
+              border-radius:999px; padding:8px 12px; box-shadow:0 12px 36px rgba(0,0,0,.55); }
+  #reactBar button { background:transparent; font-size:26px; padding:6px 8px; min-width:44px; min-height:44px; border-radius:50%; line-height:1; }
+  #reactBar button:active { transform:scale(1.25); }
+  #handBtn { font-size:15px !important; font-weight:700; color:var(--foam);
+             border:1px solid var(--line) !important; border-radius:999px !important; padding:9px 14px !important; }
+  #handBtn.active { color:var(--amber); border-color:var(--amber) !important; background:rgba(255,184,77,.12); }
+  #peopleList { display:flex; flex-direction:column; gap:8px; margin-top:6px; text-align:start; }
+  .person { display:flex; align-items:center; gap:10px; background:#141414; border:1px solid var(--line);
+            border-radius:14px; padding:10px 14px; font-size:14px; }
+  .person .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .person .tag { font-size:11px; color:var(--amber); border:1px solid rgba(255,184,77,.5);
+                 border-radius:999px; padding:2px 9px; font-weight:700; }
+  .person button { background:#3a1512; color:#ff8a7a; border-radius:999px; padding:7px 14px; min-height:44px;
+                   font-size:12.5px; font-weight:700; flex:none; }
+  .person button.transfer { background:rgba(255,184,77,.1); color:var(--amber);
+                   border:1px solid rgba(255,184,77,.5); }
+  .stepper { display:flex; align-items:center; justify-content:space-between; gap:10px;
+             width:100%; padding:10px 14px; border-radius:16px; background:#181818;
+             border:1px solid var(--line); font-size:15px; font-weight:700; }
+  .stepper .ctl { display:flex; align-items:center; gap:12px; }
+  .stepper .ctl button { width:44px; height:44px; border-radius:50%; padding:0;
+             font-size:20px; font-weight:800; background:#232323; color:var(--amber); }
+  .stepper .ctl b { min-width:22px; text-align:center; color:var(--amber); font-size:17px; }
+  .sectLabel { text-align:start; color:var(--mist); font-size:12.5px; font-weight:700; margin:16px 2px 8px; }
+  #e2eeBadge { position:fixed; z-index:21; top:calc(56px + env(safe-area-inset-top));
+               inset-inline-start:16px; border-radius:999px; padding:5px 13px;
+               font-size:12px; font-weight:800; background:rgba(10,10,10,.78);
+               border:1px solid rgba(255,255,255,.2); color:var(--mist);
+               font-family:inherit; cursor:default; }
+  #e2eeBadge.hostToggle { cursor:pointer; pointer-events:auto; padding:8px 15px; min-height:44px; }
+  #e2eeBadge.on { color:#7be495; border-color:rgba(123,228,149,.6); }
+  #e2eeBadge.plain { color:#ff8a7a; border-color:rgba(255,138,122,.65); }
+  #e2eeBadge.wait { color:var(--amber); border-color:rgba(255,184,77,.6); }
+  #verifyCode { color:var(--mist); font-size:12.5px; margin-top:10px; direction:ltr; }
+  /* نشان مصرف ماه: همیشه بالای صفحه، فقط برای میزبان */
+  #usageBadge { position:fixed; z-index:21; top:calc(110px + env(safe-area-inset-top));
+               inset-inline-start:16px; max-width:min(80vw, 330px); border-radius:16px;
+               padding:7px 12px 9px; padding-inline-end:52px; font-size:12px;
+               font-weight:700; line-height:1.7;
+               background:rgba(10,10,10,.78); border:1px solid rgba(255,184,77,.55);
+               color:var(--foam); backdrop-filter:blur(6px); }
+  #usageBadge .uHide { position:absolute; top:2px; inset-inline-end:2px; width:40px;
+               height:44px; min-width:44px; min-height:44px; border-radius:50%; padding:11px; background:transparent;
+               color:var(--mist); display:flex; align-items:center; justify-content:center; }
+  #usageBadge .uHide svg { width:100%; height:100%; }
+  #usageBadge .uHide:active { background:rgba(255,255,255,.14); color:var(--foam); }
+  #usageBadge[hidden] { display:none; }
+  #usageBadge .uTitle { color:var(--amber); font-weight:800; }
+  #usageBadge .uDetail { color:var(--mist); font-weight:600; font-size:11.5px; }
+  #usageBadge .uBar { height:5px; border-radius:999px; background:rgba(255,255,255,.16);
+               margin-top:5px; overflow:hidden; }
+  #usageBadge .uFill { height:100%; width:0; border-radius:999px; background:var(--amber); }
+  #usageBadge.warn { border-color:rgba(255,107,94,.8); }
+  #usageBadge.warn .uTitle { color:#ff8a7a; }
+  #usageBadge.warn .uFill { background:var(--red); }
+  #approveCard { position:fixed; z-index:55; inset-inline:16px;
+                 bottom:calc(96px + env(safe-area-inset-bottom));
+                 max-width:430px; margin:0 auto; background:#141414;
+                 border:1.5px solid var(--amber); border-radius:22px;
+                 padding:16px 18px; box-shadow:0 16px 44px rgba(0,0,0,.75);
+                 animation:sheetUp .28s cubic-bezier(.2,.9,.3,1); }
+  #approveCard[hidden] { display:none; }
+  #approveCard .who { font-size:16px; font-weight:800; margin-bottom:4px; }
+  #approveCard .sub { color:var(--mist); font-size:13px; line-height:1.8; margin-bottom:12px; }
+  #approveFp, #pendingFp { color:var(--amber); font-size:13px; font-weight:700;
+    line-height:1.9; margin:-6px 0 12px; unicode-bidi:plaintext; }
+  #approveFp b, #pendingFp b { direction:ltr; unicode-bidi:embed; letter-spacing:.5px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  #pendingFp { margin:0 0 4px; }
+  #approveCard .row { display:flex; gap:9px; }
+  #approveCard button { flex:1; padding:14px; border-radius:16px; font-size:15px; font-weight:800; }
+  #approveYes { background:var(--amber); color:var(--amber-ink); }
+  #approveNo { background:#3a1512; color:#ff8a7a; }
+  .spinner { width:44px; height:44px; margin:6px auto 14px; border-radius:50%;
+             border:4px solid rgba(255,184,77,.25); border-top-color:var(--amber);
+             animation:spin 0.9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (max-width:380px) {
+    #controls { gap:4px; padding:7px 8px; max-width:calc(100vw - 8px); }
+    #controls button { width:46px; height:46px; min-width:44px; min-height:44px; }
+    #controls button svg { width:20px; height:20px; }
+    #controls button small { font-size:9px; }
+  }
+  @media (orientation:landscape) and (max-height:500px) {
+    #lobbyBar { max-height:calc(100dvh - 76px); overflow-y:auto; gap:7px;
+                bottom:calc(8px + env(safe-area-inset-bottom)); padding-bottom:2px; }
+    #lobbyToggles button { padding:8px; }
+    #lobbyFlipBtn { width:42px; height:42px; }
+    button.primary { padding:11px; }
+    #controls button { width:48px; height:48px; min-width:44px; min-height:44px; }
+    .tile.last-row .label { bottom:calc(88px + env(safe-area-inset-bottom)); }
+    .tile.last-row.local:not(.pip) .label { bottom:calc(82px + env(safe-area-inset-bottom)); }
+    #grid.spotlight .tile:not(.spot) .label { bottom:6px; }
+    #waiting { flex-direction:row; bottom:calc(116px + env(safe-area-inset-bottom)); }
+    body.alone #toast { bottom:calc(180px + env(safe-area-inset-bottom)); }
+  }
+  .mt14 { margin-top:14px; } .mt12 { margin-top:12px; }
+  .typeBtn { width:auto; border-radius:999px; padding:8px 14px; font-size:13px; min-height:44px; }
+`;

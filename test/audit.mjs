@@ -74,7 +74,26 @@ function addSocket(h, srcHash = "src-" + (++sockSeq)) {
   h.sockets.push(ws);
   return ws;
 }
-const send = (room, ws, msg) => room.webSocketMessage(ws, JSON.stringify(msg));
+const send = async (room, ws, msg) => {
+  if (msg.type === "settings" && ws.att && ws.att.e2eePub && ws.att.identityPub &&
+      msg.settings && (typeof msg.settings.e2ee === "boolean" ||
+        typeof msg.settings.publicRoom === "boolean") && !msg.settingsSig) {
+    const before = await room.getSettings();
+    const e2ee = typeof msg.settings.e2ee === "boolean" ? msg.settings.e2ee : before.e2ee;
+    const publicRoom = typeof msg.settings.publicRoom === "boolean"
+      ? msg.settings.publicRoom : before.publicRoom;
+    const id = await identityFor(ws.att.e2eePub);
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const ts = Date.now();
+    const payload = "khras-settings-v1\nAUDITROOM1\n" + (e2ee ? "1" : "0") +
+      "\n" + (publicRoom ? "1" : "0") + "\n" + nonce + "\n" + ts;
+    msg = Object.assign({}, msg, { settingsNonce: nonce, settingsTs: ts,
+      settingsSig: b64u(new Uint8Array(await crypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" }, id.privateKey,
+        new TextEncoder().encode(payload)))) });
+  }
+  return room.webSocketMessage(ws, JSON.stringify(msg));
+};
 // هویت امضاشده برای تست‌ها: هر کلید ECDH جعلی یک هویت ECDSA واقعی دارد و
 // ورودش را مثل کلاینت واقعی امضا می‌کند؛ همان کلید دوباره همان هویت را دارد.
 const identityByPub = new Map();
@@ -322,8 +341,9 @@ const pubKeyOf = (x) => pub(x).x + "." + pub(x).y;
   const attA2 = a.deserializeAttachment(); attA2.deadline = Date.now() - 1;
   a.serializeAttachment(attA2);
   await h.room.alarm();
-  check("alarm closes expired unjoined and reschedules",
-    a.closed === 1013 && h.alarms[h.alarms.length - 1] > Date.now() + 30000);
+  check("alarm closes expired unjoined and hostless pending",
+    a.closed === 1013 && b.closed === 1013 &&
+    got(b, "host-left").length === 1);
 }
 
 // (7) محدودیت نرخ پیام‌ها و JSON تهی
@@ -479,8 +499,9 @@ check("SW network-first shell with cache fallback",
   src.includes('e.request.mode === "navigate"') && src.includes('caches.match("/")'));
 check("audio-only disables remote screen video too",
   src.includes("entry.screenStream.getVideoTracks()"));
-check("client stores resume token per room in sessionStorage",
-  src.includes('sessionStorage.setItem("khras-resume:" + room, msg.resumeToken)'));
+check("client stores resume token per room with expiry in localStorage",
+  src.includes('localStorage.setItem("khras-resume:" + room, JSON.stringify(') &&
+  src.includes("exp: Date.now() + 55 * 60 * 1000"));
 
 // نشان مصرف: فقط میزبان می‌بیند (welcome و sync و انتقال میزبانی)
 {
@@ -526,9 +547,15 @@ check("client stores resume token per room in sessionStorage",
 {
   const res = await worker.fetch(new Request("https://x/"), makeEnv(), {});
   const page = await res.text();
+  const appRes = await worker.fetch(new Request("https://x/app.js"), makeEnv(), {});
+  const appJs = await appRes.text();
   check("served page has no NUL byte", !page.includes("\u0000"));
-  check("client cleanName regex keeps \\u escapes in served page",
-    page.includes("[\\u0000-\\u001f"));
+  check("client cleanName regex keeps \\u escapes in served app.js",
+    appJs.includes("[\\u0000-\\u001f"));
+  check("CSP has no unsafe-inline and page loads external app/css",
+    !res.headers.get("content-security-policy").includes("unsafe-inline") &&
+    page.includes('<script src="/app.js"></script>') &&
+    page.includes('<link rel="stylesheet" href="/app.css">'));
 }
 
 
@@ -634,11 +661,12 @@ check("client stores resume token per room in sessionStorage",
     await api("/api/publish", { sessionId: "hostsession2",
       sessionDescription: { type: "offer", sdp: "v=0" },
       tracks: [{ mid: "0", slot: "audio" }] });
-    check("publish failure counter increments", (host.att.publishFailCount || 0) === 1);
+    check("publish failure counter increments",
+      h.room.rateWindow(host.att, "publishFailTimes", 600000).length === 1);
     await api("/api/renegotiate", { sessionId: "hostsession2",
       sessionDescription: { type: "answer", sdp: "v=0" } });
     check("renegotiate failure counter increments",
-      (host.att.renegotiateFailCount || 0) === 1);
+      h.room.rateWindow(host.att, "renegotiateFailTimes", 600000).length === 1);
   } finally {
     globalThis.fetch = realFetch;
     roomsByName.delete("AUDITROOM2");
@@ -688,7 +716,9 @@ check("client stores resume token per room in sessionStorage",
   check("non-host locked type fast-rejected",
     got(guest, "forbidden").length === 1 && got(host, "room-settings").length === 0);
   for (let i = 0; i < 25; i++) await send(h.room, guest, { type: "mystery" });
-  check("unknown message rate capped", (guest.att.unknownTimes || []).length === 20);
+  check("unknown message rate capped",
+    h.room.rateWindow(guest.att, "unknownTimes", 60000).length === 20 &&
+    !("unknownTimes" in guest.att));
   check("pre-lock rate limit present", src.includes('"lockedTimes", 180, 60000'));
 }
 {
@@ -840,7 +870,8 @@ check("dock narrow shrink + lobby landscape",
   && src.includes("#lobbyBar { max-height:calc(100dvh - 76px); overflow-y:auto;"));
 check("terminal join failures return to lobby preserving room",
   src.includes('msg.type === "full" || msg.type === "locked" || msg.type === "usage-cap"')
-  && src.includes('"?room=" + encodeURIComponent(room);'));
+  && src.includes("location.href = lobbyUrl();") &&
+  src.includes('"?room=" + encodeURIComponent(room)'));
 check("setStatus empty hides toast",
   src.includes('if (!text) {') && src.includes('$("toast").classList.remove("show");'));
 check("warning single-flight cancel",
@@ -889,9 +920,12 @@ check("language switch refreshes dynamic labels + bidi plaintext",
   const rs2 = got(host, "room-settings");
   check("host toggles e2ee on mid-call",
     rs2[rs2.length - 1].settings.e2ee === true);
-  check("incapable member marked plain on turn-on",
-    weak.att.e2eePlain === true &&
-    got(host, "e2ee-plain").some((m) => m.id === weak.att.id));
+  check("unapproved weak member returns to approval queue on turn-on",
+    weak.att.pending === true && got(weak, "pending").length >= 1 &&
+    h.room.pendingList().some((peer) => peer.att.id === weak.att.id));
+  await send(h.room, host, { type: "approve", id: weak.att.id });
+  check("incapable member approved plain after turn-on",
+    weak.att.e2eePlain === true && weak.att.pending === false);
   check("lobby e2ee toggle prominent + default on (source)",
     src.includes('id="lobbyE2eeBtn"') &&
     src.includes("presetSettings = { locked: false, maxPeers: 8, chatOn: true, e2ee: true") &&
@@ -964,7 +998,10 @@ check("language switch refreshes dynamic labels + bidi plaintext",
   await join(h.room, guest, { name: "مهمان", e2eePub: pub("pbgx"), e2eeCapable: true });
   check("guest pending in private room", got(guest, "pending").length === 1);
   await send(h.room, host, { type: "settings", settings: { publicRoom: true } });
-  check("pending guest admitted when room goes public",
+  check("pending guest not auto-admitted when room goes public",
+    got(guest, "welcome").length === 0 && h.room.pendingList().length === 1);
+  await send(h.room, host, { type: "approve", id: guest.att.id });
+  check("host explicitly approves pending guest after public switch",
     got(guest, "welcome").length === 1 && h.room.pendingList().length === 0 &&
     h.room.peers().some((peer) => peer.att.id === guest.att.id));
 }
@@ -980,15 +1017,15 @@ check("language switch refreshes dynamic labels + bidi plaintext",
   const guest = addSocket(h, "r1-guest");
   await join(h.room, guest, { name: "مهمان", e2eePub: pub("r1gx"), e2eeCapable: true });
   await send(h.room, host, { type: "settings", settings: { publicRoom: true } });
-  const w = got(guest, "welcome")[0];
-  check("public-switch admission gets no resume token",
-    !!w && !w.resumeToken &&
+  check("public switch alone admits nobody and issues no resume token",
+    got(guest, "welcome").length === 0 &&
     !(h.store.get("approvedPubs") || []).includes(pubKeyOf("r1gx")));
+  await send(h.room, host, { type: "approve", id: guest.att.id });
   await send(h.room, host, { type: "settings", settings: { publicRoom: false } });
   await h.room.webSocketClose(guest);
   const back = addSocket(h, "r1-guest2");
   await join(h.room, back, { name: "مهمان", e2eePub: pub("r1gx"), e2eeCapable: true });
-  check("public-admitted guest needs approval after re-private",
+  check("guest without resume token needs approval after re-private",
     got(back, "pending").length === 1 && got(back, "welcome").length === 0);
 }
 {
@@ -1216,14 +1253,14 @@ check("chat dedup by id client-side",
     body: JSON.stringify(Object.assign(
       { id: host.att.id, token: host.att.token, action }, extra)) }));
   let iceOk = 0;
-  for (let i = 0; i < 7; i++) if ((await auth("ice")).ok) iceOk++;
-  check("ice cap holds inside window", iceOk === 6);
+  for (let i = 0; i < 21; i++) if ((await auth("ice")).ok) iceOk++;
+  check("ice cap holds inside window (toggle headroom)", iceOk === 20);
   // پنجره که بگذرد (مهرها کهنه شوند) تماس طولانی دوباره ICE می‌گیرد.
-  const att = host.deserializeAttachment();
-  att.iceTimes = att.iceTimes.map((t) => t - 601000);
-  att.sessionTimes = [Date.now() - 601000, Date.now() - 601000, Date.now() - 601000];
-  att.publishFailTimes = Array.from({ length: 25 }, () => Date.now() - 601000);
-  host.serializeAttachment(att);
+  for (const [key, times] of h.room._rates) {
+    h.room._rates.set(key, times.map((t) => t - 601000));
+  }
+  h.room._rates.set(host.att.id + "|publishFailTimes",
+    Array.from({ length: 25 }, () => Date.now() - 601000));
   check("ice allowed again after window (long call)", (await auth("ice")).ok);
   check("session allowed again after window", (await auth("session")).ok);
   await auth("register-session", { sessionId: "sess-12345678" });

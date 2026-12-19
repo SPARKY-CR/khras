@@ -4,9 +4,15 @@ import fs from "node:fs";
 import assert from "node:assert";
 
 const worker = fs.readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
-const m = worker.match(/const E2EE_CORE_JS = `([\s\S]*?)`;/);
-assert(m, "E2EE_CORE_JS not found");
-const core = new Function(m[1] + "; return KhrasE2EE;")();
+// هسته‌ی واقعاً سرو‌شده آزموده می‌شود، نه متن منبع: escapeهای قالب
+// (مثل \n در payload امضا) فقط در خروجی سرو‌شده معلوم می‌شوند.
+const workerMod = (await import("../src/worker.js")).default;
+const coreRes = await workerMod.fetch(
+  new Request("https://x/e2ee-core.js"), { ROOMS: {} }, {});
+const coreText = await coreRes.text();
+const core = new Function(coreText + "; return KhrasE2EE;")();
+assert(core.joinSigPayload("R", "N", "P", "nonce", 1).includes("\n"),
+  "served core payload uses real newlines");
 // راز لینک هرگز نباید در پیام‌های سرور باشد: کد صفحه نباید fragment را بفرستد.
 assert(!/ws\.send\([^\n]*roomSecret/.test(worker), "room secret must never be sent over WS");
 assert(!/fetch\([^\n]*roomSecret/.test(worker), "room secret must never be fetched");
@@ -59,17 +65,17 @@ core.setEpoch(1002, crypto.getRandomValues(new Uint8Array(32)));
 const newEnc = await core.encryptFrame(alice, frame, true);
 assert.deepEqual([...await core.decryptFrame(alice, newEnc)], [...frame], "new epoch works");
 // عضو رفته که فقط کلید دوره‌ی قبل را دارد، دوره‌ی تازه را نمی‌خواند:
-const leaver = new Function(m[1] + "; return KhrasE2EE;")();
+const leaver = new Function(coreText + "; return KhrasE2EE;")();
 leaver.setEpoch(1001, epochKey);
 assert.equal(await leaver.decryptFrame(alice, newEnc), null, "leaver cannot read new epoch");
 assert.deepEqual([...await leaver.decryptFrame(alice, oldEnc)], [...frame], "leaver keeps old epoch");
 // تازه‌وارد بدون کلید دوره‌ی قبل، گذشته را نمی‌خواند:
-const joiner = new Function(m[1] + "; return KhrasE2EE;")();
+const joiner = new Function(coreText + "; return KhrasE2EE;")();
 assert.equal(await joiner.decryptFrame(alice, oldEnc), null, "joiner cannot read past");
 assert.equal(await joiner.decryptChat(chat), null, "joiner cannot read old chat");
 
 // کلید اشتباه کامل
-const wrong = new Function(m[1] + "; return KhrasE2EE;")();
+const wrong = new Function(coreText + "; return KhrasE2EE;")();
 wrong.setEpoch(1002, crypto.getRandomValues(new Uint8Array(32)));
 assert.equal(await wrong.decryptFrame(alice, newEnc), null, "wrong key fails");
 
@@ -89,7 +95,7 @@ assert.equal(await wrong.decryptFrame(alice, newEnc), null, "wrong key fails");
 }
 // بازپخش فریم، فریم خیلی کوچک و دوره‌ی کهنه
 {
-  const fresh = new Function(m[1] + "; return KhrasE2EE;")();
+  const fresh = new Function(coreText + "; return KhrasE2EE;")();
   fresh.setEpoch(2001, crypto.getRandomValues(new Uint8Array(32)));
   const encF = await fresh.encryptFrame(alice, frame, false);
   assert.deepEqual([...await fresh.decryptFrame(alice, encF)], [...frame]);

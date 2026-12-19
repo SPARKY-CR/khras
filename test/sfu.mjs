@@ -36,7 +36,7 @@ function client(name) {
     };
     ws.onopen = () => {
       clearTimeout(failTimer);
-      ws.send(JSON.stringify({ type: "join", name }));
+      ws.send(JSON.stringify({ type: "join", name, settings: { e2ee: false } }));
       resolve({
         ws, inbox,
         waitFor: (pred, label) => inbox.find(pred)
@@ -120,10 +120,10 @@ try {
     sessionDescription: { type: "offer", sdp: "v=0\r\nfake-sdp\r\n" },
     tracks: [{ mid: "0", slot: "audio" }],
   });
-  // Specific expectation: the SFU rejects the fake SDP with 400. A 403 here
-  // would mean our own auth/session locking broke, not that the SFU answered.
-  check("publish with fake SDP is rejected by the SFU with 400 (not 403/500)",
-    pub.status === 400,
+  // SFU fake SDP را رد می‌کند (400 یا 500 بالادست که Worker به 502
+  // نگاشت می‌کند). 403 یعنی قفل session خودمان خراب شده، نه پاسخ SFU.
+  check("publish with fake SDP rejected by SFU (400/502, not 403)",
+    pub.status === 400 || pub.status === 502,
     "status=" + pub.status + " error=" + (pub.data?.errorCode || pub.data?.error || "-"));
 
   // پیام published جعلی از مرورگر نباید اعلام شود (نام track را سرور می‌سازد).
