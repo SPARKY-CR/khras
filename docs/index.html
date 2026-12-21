@@ -118,19 +118,18 @@ svg.icn{width:24px;height:24px;color:var(--amber);stroke:var(--amber);fill:none;
 
 <section><div class="wrap">
   <h2 data-i18n="hostH">خودت میزبانی کن</h2>
-  <p class="sub" data-i18n="hostSub">سه راه، از راحت به فنی. جزئیات کامل در README پروژه است.</p>
+  <p class="sub" data-i18n="hostSub">چهار راه، از راحت به فنی. جزئیات کامل در README پروژه است.</p>
   <div class="host">
     <div class="card"><span class="tag" data-i18n="tagEasy">راحت‌ترین</span><h3 data-i18n="host1h">دکمه‌ی یک‌کلیکی</h3><p data-i18n="host1p">وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ فقط چند مقدار از بخش Realtime داشبورد را می‌چسبانی.</p><a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/SPARKY-CR/khras">Deploy to Cloudflare</a></div>
-    <div class="card"><span class="tag" data-i18n="tagAuto">خودکار</span><h3 data-i18n="host2h">اسکریپت نصب</h3><p data-i18n="host2p">یک دستور؛ خودش اپ تماس و کلیدها را می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد.</p><code>git clone https://github.com/SPARKY-CR/khras
-cd khras &amp;&amp; ./setup.sh</code></div>
+    <div class="card"><span class="tag" data-i18n="tagAuto">خودکار</span><h3 data-i18n="host2h">نصب سبک گوشی</h3><p data-i18n="host2p">فقط ترموکس؛ هیچ‌چیز نصب نمی‌شود. یک دستور در ترموکس بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.</p><code>curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh</code></div>
     <div class="card"><span class="tag" data-i18n="tagManual">دستی</span><h3 data-i18n="host3h">راه‌اندازی دستی</h3><p data-i18n="host3p">کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.</p><code># mktemp + chmod 600, read -rs each secret (see README)
 npx wrangler deploy --secrets-file "$f"</code></div>
   </div>
   <div class="setup" id="autoSetup">
     <span class="tag" data-i18n="tagAuto2" style="background:rgba(255,184,77,.15);color:var(--amber);border-radius:999px;padding:2px 12px;font-size:13px;font-weight:700">خودکار</span>
-    <h3 data-i18n="setupH">نصب خودکار با یک دستور</h3>
-    <p data-i18n="setupP">این دستور را در ترمینال بزن؛ اسکریپت خودش اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد. هیچ مقداری را دستی نمی‌چسبانی.</p>
-    <div class="cmdrow"><code id="setupCmd">git clone https://github.com/SPARKY-CR/khras &amp;&amp; cd khras &amp;&amp; ./setup.sh</code><button class="copybtn" id="copySetup" type="button" data-i18n="copyBtn">کپی دستور</button></div>
+    <h3 data-i18n="setupH">نصب سبک گوشی با ترموکس</h3>
+    <p data-i18n="setupP">این دستور را در ترموکس گوشی بزن؛ هیچ‌چیز نصب نمی‌شود (فقط bash و curl پیش‌فرض ترموکس). اسکریپت سورس را از گیت‌هاب می‌گیرد، اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد.</p>
+    <div class="cmdrow"><code id="setupCmd">curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh</code><button class="copybtn" id="copySetup" type="button" data-i18n="copyBtn">کپی دستور</button></div>
     <p data-i18n="setupTokenH"><b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:</p>
     <ul>
       <li dir="ltr" style="text-align:left">Workers Scripts: Edit</li>
@@ -180,13 +179,13 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
  s1h:"اتاق را بساز",s1p:"خراس را روی حساب رایگان کلادفلر خودت راه بینداز و یک اتاق با کد تصادفی بساز؛ اولین نفری که وارد شود میزبان می‌شود و تنظیمات اتاق دست اوست.",
  s2h:"لینک را بفرست",s2p:"لینک، کد یا کیو‌آر اتاق را برای دوست‌هایت بفرست؛ با همان کد هم می‌شود وارد شد و حساب و نصب لازم نیست.",
  s3h:"گفت‌وگو کنید",s3p:"هرکس در لابی تصویر خودش را می‌بیند و با ورود، صدا و تصویرش از مرکز تماس کلادفلر برای بقیه پخش می‌شود.",
- hostH:"خودت میزبانی کن",hostSub:"سه راه، از راحت به فنی. جزئیات کامل در README پروژه است.",
+ hostH:"خودت میزبانی کن",hostSub:"چهار راه، از راحت به فنی. جزئیات کامل در README پروژه است.",
  tagEasy:"راحت‌ترین",tagAuto:"خودکار",tagManual:"دستی",
  host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ فقط چند مقدار از بخش Realtime داشبورد را می‌چسبانی.",
- host2h:"اسکریپت نصب",host2p:"یک دستور؛ خودش اپ تماس و کلیدها را می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد.",
+ host2h:"نصب سبک گوشی",host2p:"فقط ترموکس؛ هیچ‌چیز نصب نمی‌شود. یک دستور در ترموکس بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.",
  host3h:"راه‌اندازی دستی",host3p:"کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.",
-  tagAuto2:"خودکار",setupH:"نصب خودکار با یک دستور",
-  setupP:"این دستور را در ترمینال بزن؛ اسکریپت خودش اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد. هیچ مقداری را دستی نمی‌چسبانی.",
+  tagAuto2:"خودکار",setupH:"نصب سبک گوشی با ترموکس",
+  setupP:"این دستور را در ترموکس گوشی بزن؛ هیچ‌چیز نصب نمی‌شود (فقط bash و curl پیش‌فرض ترموکس). اسکریپت سورس را از گیت‌هاب می‌گیرد، اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد.",
   copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",
   setupTokenH:"<b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:",
   setupTokenP:"اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.",
@@ -228,13 +227,13 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
  s1h:"Create a room",s1p:"Deploy Khras to your own free Cloudflare account and create a room with a random code; the first person to enter becomes host and controls the room settings.",
  s2h:"Send the link",s2p:"Share the room link, code, or QR with your friends; the code alone also joins, and no account or install is needed.",
  s3h:"Talk",s3p:"Everyone previews themselves in the lobby; on joining, Cloudflare's SFU distributes audio and video to the rest.",
- hostH:"Self-host it",hostSub:"Three ways, from easy to technical. Full details are in the project README.",
+ hostH:"Self-host it",hostSub:"Four ways, from easy to technical. Full details are in the project README.",
  tagEasy:"Easiest",tagAuto:"Automatic",tagManual:"Manual",
  host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; you only paste a few values from the Realtime dashboard.",
- host2h:"Setup script",host2p:"One command; it creates the call app and keys, deploys, and prints your ready link.",
+ host2h:"Phone-light setup",host2p:"Termux only; installs nothing. One command in Termux creates everything and prints your ready link.",
  host3h:"Manual setup",host3p:"Put keys only as secrets, never in code; then deploy with wrangler.",
-  tagAuto2:"Automatic",setupH:"Automatic setup with one command",
-  setupP:"Run this in a terminal; the script creates the call app and TURN key, deploys Khras, and prints your ready link. Nothing to paste by hand.",
+  tagAuto2:"Automatic",setupH:"Phone-light Termux setup",
+  setupP:"Run this in Termux on your phone; it installs nothing (only Termux default bash and curl). The script downloads the source from GitHub, creates the call app and TURN key, deploys Khras, and prints your ready link.",
   copyBtn:"Copy command",copiedBtn:"Copied ✓",
   setupTokenH:"<b>Token needed:</b> create a Cloudflare API token with least-privilege permissions only, scoped to that one account, with the shortest expiry allowed:",
   setupTokenP:"The script asks for the token with hidden input; never put it on a command line or in an environment variable. It stays on your device and goes directly to Cloudflare — never sent to us or stored anywhere.",
@@ -282,7 +281,7 @@ try{cur=localStorage.getItem("khras-lang")||"fa"}catch(e){}
 apply(cur==="en"?"en":"fa");
 document.getElementById("copySetup").addEventListener("click",async()=>{
   const btn=document.getElementById("copySetup");
-  try{await navigator.clipboard.writeText("git clone https://github.com/SPARKY-CR/khras && cd khras && ./setup.sh");
+  try{await navigator.clipboard.writeText("curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh");
     btn.textContent=T[document.documentElement.lang].copiedBtn;
     setTimeout(()=>{btn.textContent=T[document.documentElement.lang].copyBtn},2000);
   }catch(e){}

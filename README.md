@@ -39,7 +39,7 @@ Worker و Durable Object روی پلن رایگان‌اند. SFU و TURN با �
 
 ### راه‌اندازی
 
-سه راه، از راحت به فنی:
+چهار راه، از راحت به فنی:
 
 **راه ۱ — دکمه‌ی یک‌کلیکی (راحت‌ترین):** دکمه‌ی «Deploy to Cloudflare» بالای همین صفحه را بزنید، وارد حساب رایگان Cloudflare خودتان شوید و تأیید کنید. فقط یک قدم دستی می‌ماند: صفحه‌ی راه‌اندازی از شما چهار مقدار می‌خواهد که باید از داشبورد Cloudflare بگیرید و همان‌جا بچسبانید:
 
@@ -50,14 +50,20 @@ Worker و Durable Object روی پلن رایگان‌اند. SFU و TURN با �
 
 توجه: دکمه‌ی دیپلوی فقط خود خراس را راه می‌اندازد؛ ربات تلگرام جزو آن نیست و جداگانه از پوشه‌ی `bot/` دیپلوی می‌شود (راهنما در `bot/README.md`).
 
-**راه ۲ — اسکریپت خودکار (یک دستور):** خودش SFU app و کلید TURN می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. فقط یک توکن API کلادفلر با کمترین اجازه‌ها لازم دارد (Workers Scripts: Edit، Cloudflare Realtime: Edit، Account Settings: Read)؛ توکن را فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضای ممکن بسازید و بعد از تمام‌شدن نصب در داشبورد حذفش کنید (برای کارکردن خراس لازم نیست). اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در متغیر محیطی یا خط فرمان نگذارید:
+**راه ۲ — نصب سبک گوشی با ترموکس (بدون نصب هیچ‌چیز):** فقط ترموکس لازم است؛ اسکریپت با bash و curl پیش‌فرض ترموکس کار می‌کند و هیچ‌چیز دیگری نصب نمی‌کند (نه git، نه Node، نه Python، نه wrangler). سورس Worker را از گیت‌هاب می‌گیرد، اپ SFU و کلید TURN را می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. همان توکن کم‌اجازه‌ی راه ۳ لازم است؛ توکن با ورودی مخفی خواسته می‌شود و بعد از نصب باید در داشبورد حذف شود:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh
+```
+
+**راه ۳ — اسکریپت خودکار (یک دستور):** خودش SFU app و کلید TURN می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. فقط یک توکن API کلادفلر با کمترین اجازه‌ها لازم دارد (Workers Scripts: Edit، Cloudflare Realtime: Edit، Account Settings: Read)؛ توکن را فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضای ممکن بسازید و بعد از تمام‌شدن نصب در داشبورد حذفش کنید (برای کارکردن خراس لازم نیست). اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در متغیر محیطی یا خط فرمان نگذارید:
 
 ```bash
 git clone https://github.com/SPARKY-CR/khras && cd khras
 ./setup.sh
 ```
 
-**راه ۳ — دستی:** کلیدها را فقط به‌صورت secret بگذارید، هرگز داخل کد یا فایل کانفیگ:
+**راه ۴ — دستی:** کلیدها را فقط به‌صورت secret بگذارید، هرگز داخل کد یا فایل کانفیگ:
 
 چون `SFU_APP_ID` و `SFU_APP_SECRET` در `wrangler.toml` اجباری اعلام شده‌اند، دیپلوی اول باید secretها را همراهش ببرد. فایل موقت را با `mktemp` بسازید، پیش از نوشتن هر مقداری `chmod 600` کنید و مقدارها را با ورودی مخفی (`read -rs`) بگیرید تا نه در تاریخچه‌ی شل بمانند، نه در آرگومان هیچ دستوری دیده شوند. secret را هرگز با heredoc ننویسید:
 
@@ -86,6 +92,7 @@ node test/e2ee.mjs       # واحد رمزنگاری سرتاسری: فریم، 
 node test/password.mjs   # امنیت رمز اتاق: PBKDF2 و سقف تلاش (بخش زنده با دادن نشانی ورکر)
 node test/audit.mjs      # رگرسیون ممیزی: ورود، تأیید، اخراج، محدودیت نرخ (آفلاین)
 ./setup.sh --self-test   # تست آفلاین اسکریپت نصب
+./setup-phone.sh --self-test   # تست آفلاین نصب سبک گوشی
 node test/sfu.mjs https://<your-worker>.workers.dev            # زنده: صفحه، حضور، API و session واقعی SFU
 node test/host-settings.mjs https://<your-worker>.workers.dev  # زنده: قوانین میزبان و تنظیمات اتاق
 ```
@@ -168,7 +175,7 @@ The Worker and Durable Object run on the free plan. SFU and TURN share 1,000 GB/
 
 ### Setup
 
-Three ways, easiest first:
+Four ways, easiest first:
 
 **Way 1 — one-click button (easiest):** click "Deploy to Cloudflare" at the top of this page, sign in to your free Cloudflare account, and confirm. One manual step remains: the setup page asks for four values you copy from the Cloudflare dashboard:
 
@@ -179,14 +186,20 @@ Three ways, easiest first:
 
 Note: the deploy button sets up Khras itself only; the Telegram bot is not part of it and is deployed separately from the `bot/` folder (see `bot/README.md`).
 
-**Way 2 — automatic script (one command):** creates the SFU app and TURN key, deploys, and prints your ready URL. Needs a Cloudflare API token with least-privilege permissions only (Workers Scripts: Edit, Cloudflare Realtime: Edit, Account Settings: Read); scope it to that one account with the shortest expiry allowed, and delete it in the dashboard once setup finishes (Khras does not need it to run). The script asks for the token with hidden input; never put it in an environment variable or on a command line:
+**Way 2 — phone-light Termux setup (installs nothing):** only Termux is needed; the script uses Termux's default bash and curl and installs nothing else (no git, Node, Python, or wrangler). It downloads the Worker source from GitHub, creates the SFU app and TURN key, deploys, and prints your ready URL. It needs the same least-privilege token as Way 3, asked with hidden input; delete the token in the dashboard after setup:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh
+```
+
+**Way 3 — automatic script (one command):** creates the SFU app and TURN key, deploys, and prints your ready URL. Needs a Cloudflare API token with least-privilege permissions only (Workers Scripts: Edit, Cloudflare Realtime: Edit, Account Settings: Read); scope it to that one account with the shortest expiry allowed, and delete it in the dashboard once setup finishes (Khras does not need it to run). The script asks for the token with hidden input; never put it in an environment variable or on a command line:
 
 ```bash
 git clone https://github.com/SPARKY-CR/khras && cd khras
 ./setup.sh
 ```
 
-**Way 3 — manual:** set the keys only as secrets, never in code or config files:
+**Way 4 — manual:** set the keys only as secrets, never in code or config files:
 
 Because `SFU_APP_ID` and `SFU_APP_SECRET` are declared required in `wrangler.toml`, the first deploy must carry the secrets along. Create the temporary file with `mktemp`, `chmod 600` it before writing any value, and read values with hidden input (`read -rs`) so they land neither in shell history nor in any command's arguments. Never write secrets with a heredoc:
 
@@ -215,6 +228,7 @@ node test/e2ee.mjs       # E2EE unit test: frames, chat, key rotation, tampering
 node test/password.mjs   # room-password security: PBKDF2 and attempt caps (live part with a worker URL)
 node test/audit.mjs      # audit regression: joins, approval, kicks, rate limits (offline)
 ./setup.sh --self-test   # offline setup-script tests
+./setup-phone.sh --self-test   # offline phone-light setup tests
 node test/sfu.mjs https://<your-worker>.workers.dev            # live: page, presence, API, real SFU session
 node test/host-settings.mjs https://<your-worker>.workers.dev  # live: host rules and room settings
 ```
