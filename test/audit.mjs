@@ -129,7 +129,7 @@ async function signJoin(m) {
   return m;
 }
 async function epochMsg(fromWs, to, epoch, seq) {
-  const iv = "AAAAAAAAAAAAAAAA", ct = "AAAAAAAAAAAAAAAAAAAAAA";
+  const iv = "AAAAAAAAAAAAAAAA", ct = "A".repeat(64);
   const id = await identityFor(fromWs.att.e2eePub);
   const payload = "khras-epoch-v1\nAUDITROOM1\n" + fromWs.att.id + "\n" + to +
     "\n" + (epoch >>> 0) + "\n" + seq + "\n" + iv + "\n" + ct;
@@ -682,6 +682,9 @@ check("client stores resume token per room with expiry in localStorage",
       fetch: async (url, opts) => {
         const u = new URL(url);
         if (u.pathname === "/usage-get") return Response.json({ minutes: 0 });
+        // سقف هر منبع بعد از احراز هویت شمرده می‌شود تا درخواست بی‌توکن
+        // سهمیه‌ی کاربر واقعی همان IP را نسوزاند؛ اینجا عضو احرازشده است.
+        if (u.pathname === "/api-auth") return Response.json({ ok: true });
         if (u.pathname === "/rate") {
           const body = JSON.parse(opts.body);
           seenKeys.push(body.key + ":" + body.limit + ":" + body.windowMs);
@@ -776,7 +779,7 @@ check("client stores resume token per room with expiry in localStorage",
   const guest = addSocket(h, "ep-guest");
   await join(h.room, guest, { name: "مهمان" });
   await send(h.room, host, { type: "e2ee-epoch", to: guest.att.id, epoch: 1, seq: 1,
-    iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
+    iv: "AAAAAAAAAAAAAAAA", ct: "A".repeat(64) });
   check("epoch relay blocked in non-e2ee room", got(guest, "e2ee-epoch").length === 0);
 
   const h2 = makeRoom();
@@ -786,14 +789,14 @@ check("client stores resume token per room with expiry in localStorage",
   const guest2 = addSocket(h2, "ep2-guest");
   await join(h2.room, guest2, { e2eePub: pub("ep2gx"), e2eeCapable: true });
   await send(h2.room, host2, { type: "e2ee-epoch", to: guest2.att.id, epoch: 7,
-    iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
+    iv: "AAAAAAAAAAAAAAAA", ct: "A".repeat(64) });
   check("epoch relay requires seq", got(guest2, "e2ee-epoch").length === 0);
   await send(h2.room, host2, await epochMsg(host2, guest2.att.id, 7, 1));
   check("epoch relay with seq in e2ee room", got(guest2, "e2ee-epoch").length === 1);
   const plain = addSocket(h2, "ep2-plain");
   await join(h2.room, plain, { e2eePub: pub("ep2px"), e2eeCapable: false, e2eePlain: true });
   await send(h2.room, plain, { type: "e2ee-epoch", to: guest2.att.id, epoch: 8, seq: 1,
-    iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
+    iv: "AAAAAAAAAAAAAAAA", ct: "A".repeat(64) });
   check("epoch relay blocked from plain sender", got(guest2, "e2ee-epoch").length === 1);
   const badPub = addSocket(h2, "ep2-bad");
   await join(h2.room, badPub, { e2eePub: { kty: "EC", crv: "P-256", x: "short", y: "short" },
@@ -836,7 +839,7 @@ check("client stores resume token per room with expiry in localStorage",
 }
 // (13)-(29) کلاینت (بررسی منبع)
 check("client epoch seq required",
-  src.includes("if (!Number.isInteger(msg.seq) || msg.seq < 1) return;"));
+  src.includes("msg.seq > 2147483647") && src.includes("epochMsgInFlight"));
 check("distributor tie-break joinedAt then id",
   src.includes("(a.joinedAt - b.joinedAt) || (a.id < b.id"));
 check("sync membership diff rotates and verifies",
@@ -1057,7 +1060,7 @@ check("lobby declutter: join-by-code collapsed behind link when arrived with roo
         ? (h.store.get("approvedPlain") || {})[pubKeyOf("r2gx")] === true
         : true));
     await send(h.room, host, { type: "e2ee-epoch", to: guest.att.id, epoch: 1, seq: 1,
-      iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" });
+      iv: "AAAAAAAAAAAAAAAA", ct: "A".repeat(64) });
     check(label + " gets no epoch relay", got(guest, "e2ee-epoch").length === 0);
   }
 }
@@ -1187,13 +1190,13 @@ check("lobby declutter: join-by-code collapsed behind link when arrived with roo
   const host = addSocket(h, "r9-ehost");
   await join(h.room, host, { settings: { e2ee: true, publicRoom: true },
     e2eePub: pub("r9hx"), e2eeCapable: true });
-  const enc = { epoch: 7, iv: "AAAAAAAAAAAAAAAA", ct: "BBBB" };
+  const enc = { epoch: 7, iv: "AAAAAAAAAAAAAAAA", ct: "B".repeat(22) };
   await send(h.room, host, { type: "chat", enc });
   await send(h.room, host, { type: "chat", enc });
   const hist = h.store.get("chat") || [];
   check("enc chat replay stored/broadcast once with id",
     hist.length === 1 && got(host, "chat").length === 1 && !!hist[0].id);
-  await send(h.room, host, { type: "chat", enc: { epoch: 7, iv: "CCCCCCCCCCCCCCCC", ct: "DDDD" } });
+  await send(h.room, host, { type: "chat", enc: { epoch: 7, iv: "CCCCCCCCCCCCCCCC", ct: "D".repeat(22) } });
   check("distinct enc chat still accepted", (h.store.get("chat") || []).length === 2);
 }
 {

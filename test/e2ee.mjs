@@ -53,11 +53,12 @@ assert.deepEqual(
   [...frame], "declared plain sender passes");
 
 // چت: رمز، باز شدن، دستکاری
-const chat = await core.encryptChat("سلام خراس 🔐");
+const chatCtx = { room: "ROOM123456", sender: "alice-id" };
+const chat = await core.encryptChat("سلام خراس 🔐", chatCtx);
 assert(chat && !JSON.stringify(chat).includes("سلام"), "chat ciphertext only");
-assert.equal(await core.decryptChat(chat), "سلام خراس 🔐");
+assert.equal(await core.decryptChat(chat, chatCtx), "سلام خراس 🔐");
 const badChat = { ...chat, ct: chat.ct.slice(0, -2) + "AA" };
-assert.equal(await core.decryptChat(badChat), null, "chat tamper rejected");
+assert.equal(await core.decryptChat(badChat, chatCtx), null, "chat tamper rejected");
 
 // چرخش دوره: کلید تازه، فریم دوره‌ی قبل با کلید تازه خوانده نمی‌شود
 const oldEnc = await core.encryptFrame(alice, frame, true);
@@ -72,7 +73,7 @@ assert.deepEqual([...await leaver.decryptFrame(alice, oldEnc)], [...frame], "lea
 // تازه‌وارد بدون کلید دوره‌ی قبل، گذشته را نمی‌خواند:
 const joiner = new Function(coreText + "; return KhrasE2EE;")();
 assert.equal(await joiner.decryptFrame(alice, oldEnc), null, "joiner cannot read past");
-assert.equal(await joiner.decryptChat(chat), null, "joiner cannot read old chat");
+assert.equal(await joiner.decryptChat(chat, chatCtx), null, "joiner cannot read old chat");
 
 // کلید اشتباه کامل
 const wrong = new Function(coreText + "; return KhrasE2EE;")();

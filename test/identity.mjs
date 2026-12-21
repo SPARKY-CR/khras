@@ -238,7 +238,7 @@ const joinDevice = async (h, ws, device, name, extra) =>
     joined.peer.identityFp === await core.identityFingerprint(guestDev.identityPub));
 
   // (5) توزیع دوره: امضاشده می‌رسد؛ بی‌امضا/امضای بد/هویت دیگر رد می‌شود
-  const iv = "AAAAAAAAAAAAAAAA", ct = "AAAAAAAAAAAAAAAAAAAAAA";
+  const iv = "AAAAAAAAAAAAAAAA", ct = "A".repeat(64);
   const signEpoch = (dev, from, to, epoch, seq, ivv, ctt) =>
     core.signIdentity(dev.signingKey,
       core.epochSigPayload(ROOM, from, to, epoch, seq, ivv, ctt));
@@ -254,7 +254,7 @@ const joinDevice = async (h, ws, device, name, extra) =>
   check("recipient core verify rejects tampered epoch ct",
     !(await core.verifyIdentity(hostDev.identityPub, relayed[0].sig,
       core.epochSigPayload(ROOM, host.att.id, guest.att.id, 7, 1, iv,
-        "BBBBBBBBBBBBBBBBBBBBBB"))));
+        "B".repeat(64)))));
   await send(h.room, host, { type: "e2ee-epoch", to: guest.att.id,
     epoch: 8, seq: 2, iv, ct });
   check("unsigned epoch rejected by server", got(guest, "e2ee-epoch").length === 1);

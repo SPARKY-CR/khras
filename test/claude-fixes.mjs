@@ -321,9 +321,11 @@ async function signedSettings(dev, settings, e2ee, publicRoom) {
     pinSrc + "; return { pinStatusFor, trustPin, verifyPeerJoinSig };")(
     localStorage, ROOM, (n) => String(n || "").trim(), core);
   const d1 = await makeDevice(), d2 = await makeDevice();
-  check("pin: first sight stored, same identity ok",
+  check("pin: first sight check read-only, trust stores",
     api.pinStatusFor("مهمان", d1.identityPub, false).changed === false &&
-    api.pinStatusFor("مهمان", d1.identityPub, false).changed === false);
+    api.pinStatusFor("مهمان", d2.identityPub, false).changed === false &&
+    (api.trustPin("مهمان", d1.identityPub, false),
+     api.pinStatusFor("مهمان", d1.identityPub, false).changed === false));
   check("pin: changed identity for same room+name flagged",
     api.pinStatusFor("مهمان", d2.identityPub, false).changed === true);
   api.trustPin("مهمان", d2.identityPub, false);

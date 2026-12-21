@@ -14,12 +14,11 @@ class_name = "CallRoom"
 tag = "v1"
 new_sqlite_classes = ["CallRoom"]
 
-# secretهای اجباری (بدون این دو دیپلوی انجام نمی‌شود):
+# secretها اجباری اعلام نشده‌اند تا دکمه‌ی دیپلوی ورکر را بالا بیاورد و
+# صفحه‌ی راه‌اندازی داخل خود خراس آن‌ها را بسازد؛ در راه دستی با دیپلوی اول ببرشان:
 #   SFU_APP_ID        شناسه‌ی SFU app در Cloudflare Realtime
 #   SFU_APP_SECRET    کلید محرمانه‌ی SFU app
 # secretهای اختیاری ولی پیشنهادی:
 #   TURN_KEY_ID       شناسه‌ی کلید TURN (بدون آن فقط STUN)
 #   TURN_KEY_SECRET   کلید محرمانه‌ی TURN
-[secrets]
-required = ["SFU_APP_ID", "SFU_APP_SECRET"]
 # ربات تلگرام در bot/ یک Worker جداست و با این کانفیگ دیپلوی نمی‌شود.

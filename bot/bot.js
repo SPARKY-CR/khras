@@ -42,6 +42,8 @@ function clean(value, max) {
   return [...String(value || "")
     .replace(/[\u0000-\u001f\u007f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, " ")
     .replace(/\s+/g, " ")
+    // عنوان/اسم نباید لینک یا منشن قابل کلیک داخل پیام بات بسازد (فیشینگ/اسپم).
+    .replace(/@/g, "@\u200c").replace(/:\/\//g, ":\u200c//")
     .trim()].slice(0, max).join("");
 }
 
@@ -67,7 +69,10 @@ function appBase(env) {
   try { u = new URL(String(env.APP_URL || "")); } catch (e) { return null; }
   if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) return null;
   if (u.pathname !== "/" && u.pathname !== "") return null;
-  if (!u.hostname.includes(".")) return null;
+  const host = u.hostname.toLowerCase();
+  if (!host.includes(".") || host.endsWith(".") || host.includes("_")) return null;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith("[")) return null;
+  if (host === "localhost" || /\.(local|internal|lan|home)$/.test(host)) return null;
   return u.origin;
 }
 
@@ -174,13 +179,23 @@ export default {
     if (!given || !(await secretMatches(given, env.WEBHOOK_SECRET))) {
       return new Response("forbidden", { status: 403 });
     }
-    if (!env.BOT_TOKEN) {
+    if (!env.BOT_TOKEN || !/^\d+:[A-Za-z0-9_-]{20,}$/.test(env.BOT_TOKEN)) {
       console.error("BOT_TOKEN is not set; refusing updates");
       return new Response("bot not configured", { status: 500 });
     }
+    const ctype = (request.headers.get("Content-Type") || "")
+      .split(";")[0].trim().toLowerCase();
+    if (ctype && ctype !== "application/json") return new Response("ok");
+    if (Number(request.headers.get("Content-Length") || 0) > 1048576) {
+      return new Response("too large", { status: 413 });
+    }
     let update;
     try { update = await request.json(); } catch (e) { return new Response("ok"); }
-    const updateId = update && typeof update.update_id === "number" ? update.update_id : null;
+    if (!update || typeof update !== "object" || Array.isArray(update)) {
+      return new Response("ok");
+    }
+    const updateId = Number.isSafeInteger(update.update_id) && update.update_id >= 0
+      ? update.update_id : null;
     // Already delivered successfully: ack so Telegram stops retrying.
     if (updateId !== null && seenUpdates.has(updateId)) return new Response("ok");
     // Same update is being sent right now (concurrent redelivery): ask
@@ -189,7 +204,14 @@ export default {
       return new Response("retry", { status: 503 });
     }
     const msg = update.message;
-    if (!msg || !msg.chat || typeof msg.text !== "string") return new Response("ok");
+    if (!msg || !msg.chat || typeof msg.text !== "string" ||
+        !Number.isSafeInteger(msg.chat.id) || msg.chat.id === 0 ||
+        (msg.message_id !== undefined &&
+          (!Number.isSafeInteger(msg.message_id) || msg.message_id <= 0)) ||
+        (msg.from && msg.from.id !== undefined &&
+          !Number.isSafeInteger(msg.from.id))) {
+      return new Response("ok");
+    }
 
     const parts = msg.text.trim().split(/\s+/);
     // Strict command token: /name or /name@BotUsername, nothing else.

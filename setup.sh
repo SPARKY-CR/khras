@@ -106,6 +106,20 @@ valid_account_id() {
   [[ "$1" =~ ^[0-9a-fA-F]{32}$ ]]
 }
 
+# Normalize a pasted token: trim CR/space, optional "Bearer " prefix and
+# surrounding quotes (common copy accidents), then enforce the same shape
+# the in-worker setup page accepts. Prints nothing on bad shape.
+normalize_token() {
+  local v="$1"
+  v=${v%$'\r'}
+  v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+  case "$v" in [Bb]earer\ *) v=${v#* };; esac
+  v=${v#"${v%%[![:space:]]*}"}
+  case "$v" in \"*\"|\'*\') v=${v:1:${#v}-2};; esac
+  if [[ "$v" =~ ^[A-Za-z0-9._-]{20,200}$ ]]; then printf '%s' "$v"; fi
+}
+valid_resource_id() { [[ "$1" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; }
+
 # Escape a value for a double-quoted curl config (-K) string.
 curl_config_escape() {
   local v="$1"
@@ -116,13 +130,24 @@ curl_config_escape() {
 
 # Escape a value for a JSON string (secrets go into deploy metadata).
 json_escape() {
-  local v="$1"
-  v=${v//\\/\\\\}
-  v=${v//\"/\\\"}
-  v=${v//$'\n'/\\n}
-  v=${v//$'\r'/\\r}
-  v=${v//$'\t'/\\t}
-  printf '%s' "$v"
+  local v="$1" out="" ch i code
+  for ((i = 0; i < ${#v}; i++)); do
+    ch=${v:i:1}
+    case "$ch" in
+      '\') out+='\\' ;;
+      '"') out+='\"' ;;
+      $'\n') out+='\n' ;;
+      $'\r') out+='\r' ;;
+      $'\t') out+='\t' ;;
+      $'\b') out+='\b' ;;
+      $'\f') out+='\f' ;;
+      *)
+        printf -v code '%d' "'$ch"
+        if [ "$code" -lt 32 ]; then printf -v ch '\\u%04x' "$code"; fi
+        out+="$ch" ;;
+    esac
+  done
+  printf '%s' "$out"
 }
 
 # json_str BODY KEY — print the first "KEY":"value" string in BODY.
@@ -133,10 +158,20 @@ json_str() {
   local body="$1" key="$2" re
   re="\"$key\"[[:space:]]*:[[:space:]]*\"((\\\\.|[^\"\\\\])*)\""
   if [[ "$body" =~ $re ]]; then
-    local v="${BASH_REMATCH[1]}"
-    v=${v//\\\"/\"}
-    v=${v//\\\\/\\}
-    printf '%s' "$v"
+    local v="${BASH_REMATCH[1]}" out="" i ch
+    for ((i = 0; i < ${#v}; i++)); do
+      ch=${v:i:1}
+      if [ "$ch" = '\' ] && [ $((i + 1)) -lt ${#v} ]; then
+        i=$((i + 1)); ch=${v:i:1}
+        case "$ch" in
+          n) out+=$'\n' ;; r) out+=$'\r' ;; t) out+=$'\t' ;;
+          b) out+=$'\b' ;; f) out+=$'\f' ;; *) out+="$ch" ;;
+        esac
+      else
+        out+="$ch"
+      fi
+    done
+    printf '%s' "$out"
   fi
 }
 
@@ -254,6 +289,18 @@ if [ "$MODE" = "self-test" ]; then
     fi
   done
 
+  [ "$(normalize_token '  Bearer tok_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  ')" = \
+      'tok_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' ] || { echo "FAIL normalize bearer"; exit 1; }
+  [ -z "$(normalize_token 'tok en with spaces and length ok')" ] || {
+    echo "FAIL normalize spaces accepted"; exit 1; }
+  [ -z "$(normalize_token 'short')" ] || { echo "FAIL normalize short"; exit 1; }
+  valid_resource_id "app-1_x" || { echo "FAIL resource id"; exit 1; }
+  if valid_resource_id "../../workers/scripts/victim"; then
+    echo "FAIL resource id traversal accepted"; exit 1; fi
+  out=$(json_str '{"secret":"a\\\"b"}' secret)
+  [ "$out" = 'a\"b' ] || { echo "FAIL unescape order: $out"; exit 1; }
+  out=$(json_escape "$(printf 'a\bb\fc\001d')")
+  [ "$out" = 'a\bb\fc\u0001d' ] || { echo "FAIL ctrl escape: $out"; exit 1; }
   # Token template link: exact least-privilege permissions pre-selected,
   # help prints it, and the browser-open attempt is best-effort.
   case "$TOKEN_TEMPLATE_URL" in
@@ -291,6 +338,10 @@ if [ -n "${KHRAS_WORKERS_SUBDOMAIN:-}" ] && \
   echo "Error: invalid KHRAS_WORKERS_SUBDOMAIN '$KHRAS_WORKERS_SUBDOMAIN'." >&2
   exit 2
 fi
+case "$SOURCE_URL" in
+  https://*) ;;
+  *) echo "Error: KHRAS_SOURCE_URL must be an https:// URL." >&2; exit 2 ;;
+esac
 command -v curl >/dev/null || {
   echo "Error: curl is required (it ships with Termux by default)." >&2
   exit 1
@@ -366,7 +417,8 @@ api() {
     echo "Error: could not reach the Cloudflare API (network problem?)." >&2
     return 1
   fi
-  if [ "$API_CODE" -lt 200 ] 2>/dev/null || [ "$API_CODE" -ge 300 ] 2>/dev/null; then
+  if [ "$API_CODE" -lt 200 ] 2>/dev/null || [ "$API_CODE" -ge 300 ] 2>/dev/null || \
+     [[ "$API_BODY" =~ \"success\"[[:space:]]*:[[:space:]]*false ]]; then
     print_api_error "$method" "$path" "$API_CODE" "$API_BODY"
     return 1
   fi
@@ -423,7 +475,8 @@ TMP_DIR=$(mktemp -d)
 chmod 700 "$TMP_DIR"
 
 echo "1/7 Downloading the Khras Worker source…"
-if ! curl -fsSL --connect-timeout 10 --max-time 60 \
+if ! curl -fsSL --proto '=https' --proto-redir '=https' \
+     --connect-timeout 10 --max-time 60 \
      "$SOURCE_URL" -o "$TMP_DIR/worker.js"; then
   echo "Error: could not download $SOURCE_URL" >&2
   exit 1
@@ -441,13 +494,17 @@ token_template_help
 open_token_page
 printf "Paste your Cloudflare API token (hidden): "
 read -rs TOKEN; echo
-[ -n "$TOKEN" ] || { echo "No token given."; exit 1; }
+TOKEN=$(normalize_token "$TOKEN")
+[ -n "$TOKEN" ] || {
+  echo "That does not look like a Cloudflare API token; copy it again." >&2
+  echo "(No spaces inside; do not paste the whole dashboard page.)" >&2
+  exit 1; }
 printf 'header = "Authorization: Bearer %s"\n' \
   "$(curl_config_escape "$TOKEN")" > "$TMP_DIR/auth.cfg"
 chmod 600 "$TMP_DIR/auth.cfg"
 
 echo "2/7 Finding your Cloudflare account…"
-accounts_body=$(api GET /accounts) || {
+accounts_body=$(api GET "/accounts?per_page=50") || {
   echo "Could not read accounts. Check the token (see the error above)." >&2; exit 1; }
 accounts=$(parse_account_ids "$accounts_body")
 unset accounts_body
@@ -455,7 +512,9 @@ unset accounts_body
   echo "The token cannot see any account. Check its permissions (see header)." >&2; exit 1; }
 
 if [ -n "$ACCOUNT_ID" ]; then
-  if ! account_listed "$accounts" "$ACCOUNT_ID"; then
+  acct_count=0
+  while IFS= read -r _line; do acct_count=$((acct_count + 1)); done <<<"$accounts"
+  if ! account_listed "$accounts" "$ACCOUNT_ID" && [ "$acct_count" -lt 50 ]; then
     echo "Error: CF_ACCOUNT_ID is not among the accounts this token can see." >&2
     exit 1
   fi
@@ -474,11 +533,11 @@ else
       printf "Which account number should Khras deploy to? "
       read -r choice
       ACCOUNT_ID=""
-      if [[ "$choice" =~ ^[0-9]+$ ]]; then
-        n=0
+      if [[ "$choice" =~ ^[0-9]{1,9}$ ]]; then
+        want=$((10#$choice)); n=0
         while IFS= read -r line; do
           n=$((n + 1))
-          [ "$n" = "$choice" ] && ACCOUNT_ID="$line"
+          [ "$n" = "$want" ] && ACCOUNT_ID="$line"
         done <<<"$accounts"
       fi
       if [ -z "$ACCOUNT_ID" ] && account_listed "$accounts" "$choice"; then
@@ -544,6 +603,10 @@ case "$API_CODE" in
     exit 1
     ;;
 esac
+if [ -n "$SUBDOMAIN" ] && ! valid_subdomain "$SUBDOMAIN"; then
+  echo "Error: Cloudflare returned an invalid workers.dev subdomain." >&2
+  exit 1
+fi
 if [ -n "$SUBDOMAIN" ]; then
   echo "   workers.dev subdomain: $SUBDOMAIN"
 else
@@ -599,6 +662,7 @@ sfu_body=$(api POST "/accounts/$ACCOUNT_ID/calls/apps" \
 SFU_APP_ID=$(json_pick "$sfu_body" uid id appId keyId)
 SFU_APP_SECRET=$(json_pick "$sfu_body" secret appSecret token key)
 unset sfu_body
+valid_resource_id "$SFU_APP_ID" || SFU_APP_ID=""
 [ -n "$SFU_APP_ID" ] && [ -n "$SFU_APP_SECRET" ] || {
   echo "SFU app creation failed. Token needs Cloudflare Realtime: Edit (see error above)." >&2
   exit 1; }
@@ -609,8 +673,16 @@ turn_body=$(api POST "/accounts/$ACCOUNT_ID/calls/turn_keys" \
 TURN_KEY_ID=$(json_pick "$turn_body" keyId uid id appId)
 TURN_KEY_SECRET=$(json_pick "$turn_body" token secret appSecret key)
 unset turn_body
+valid_resource_id "$TURN_KEY_ID" || TURN_KEY_ID=""
 if [ -n "$TURN_KEY_ID" ] && [ -z "$TURN_KEY_SECRET" ]; then
-  echo "   TURN key response had no secret — continuing STUN-only."
+  echo "   TURN key response had no secret — deleting it, continuing STUN-only."
+  if api DELETE "/accounts/$ACCOUNT_ID/calls/turn_keys/$TURN_KEY_ID" \
+       >/dev/null 2>&1; then
+    TURN_KEY_ID=""
+  else
+    echo "   Could not delete TURN key $TURN_KEY_ID — delete it in the" >&2
+    echo "   dashboard (Realtime) so it does not linger." >&2
+  fi
   TURN_KEY_SECRET=""
 elif [ -z "$TURN_KEY_ID" ]; then
   echo "   TURN key failed — continuing STUN-only (calls still work on most networks)."

@@ -56,6 +56,7 @@ h2{font-size:clamp(26px,4vw,36px);margin:0 0 8px;text-align:center}
 .setup{margin-top:16px;background:var(--panel);border:1px solid rgba(255,184,77,.45);border-radius:20px;padding:24px}
 .setup h3{margin:0 0 8px;font-size:20px}.setup p{color:var(--muted);margin:8px 0}.setup ul{margin:10px 0;padding-inline-start:22px;color:var(--muted)}.setup li{margin:6px 0}.setup b{color:var(--text)}
 .cmdrow{display:flex;gap:10px;align-items:stretch;margin:14px 0}.cmdrow code{flex:1;margin:0;display:flex;align-items:center}
+.copybtn:focus-visible,.btn:focus-visible,a:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 .copybtn{cursor:pointer;font:inherit;font-weight:800;border-radius:12px;border:1px solid var(--amber);background:rgba(255,184,77,.14);color:var(--amber);padding:0 18px;white-space:nowrap}
 .warn{border:1px solid rgba(255,120,120,.5);background:rgba(255,80,80,.08);border-radius:14px;padding:12px 16px}
 @media(max-width:560px){.cmdrow{flex-direction:column}.copybtn{padding:10px}}
@@ -118,7 +119,7 @@ svg.icn{width:24px;height:24px;color:var(--amber);stroke:var(--amber);fill:none;
 
 <section><div class="wrap">
   <h2 data-i18n="hostH">خودت میزبانی کن</h2>
-  <p class="sub" data-i18n="hostSub">چهار راه، از راحت به فنی. جزئیات کامل در README پروژه است.</p>
+  <p class="sub" data-i18n="hostSub">سه راه، از راحت به فنی. جزئیات کامل در README پروژه است.</p>
   <div class="host">
     <div class="card"><span class="tag" data-i18n="tagEasy">راحت‌ترین</span><h3 data-i18n="host1h">دکمه‌ی یک‌کلیکی</h3><p data-i18n="host1p">وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ هیچ مقداری خواسته نمی‌شود. بعد نشانی ورکرت را باز کن تا خود خراس با یک توکن کم‌اجازه همه‌چیز را بسازد.</p><a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/SPARKY-CR/khras">Deploy to Cloudflare</a></div>
     <div class="card"><span class="tag" data-i18n="tagAuto">خودکار</span><h3 data-i18n="host2h">نصب سبک، همه‌ی سیستم‌ها</h3><p data-i18n="host2p">هرجا bash و curl باشد: ترموکس، لینوکس، مک، ویندوز با WSL یا Git Bash. هیچ‌چیز نصب نمی‌شود؛ یک دستور بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.</p><code>curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh</code></div>
@@ -129,7 +130,7 @@ npx wrangler deploy --secrets-file "$f"</code></div>
     <span class="tag" data-i18n="tagAuto2" style="background:rgba(255,184,77,.15);color:var(--amber);border-radius:999px;padding:2px 12px;font-size:13px;font-weight:700">خودکار</span>
     <h3 data-i18n="setupH">نصب سبک، همه‌ی سیستم‌ها</h3>
     <p data-i18n="setupP">این دستور را در ترموکس، لینوکس، مک یا ویندوز (WSL یا Git Bash) بزن؛ هیچ‌چیز نصب نمی‌شود (فقط bash و curl). اسکریپت سورس را از گیت‌هاب می‌گیرد، اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد.</p>
-    <div class="cmdrow"><code id="setupCmd">curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh</code><button class="copybtn" id="copySetup" type="button" data-i18n="copyBtn">کپی دستور</button></div>
+    <div class="cmdrow"><code id="setupCmd">curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh</code><button class="copybtn" id="copySetup" type="button" aria-live="polite" data-i18n="copyBtn">کپی دستور</button></div>
     <p data-i18n="setupTokenH"><b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:</p>
     <ul>
       <li dir="ltr" style="text-align:left">Workers Scripts: Edit</li>
@@ -179,14 +180,14 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
  s1h:"اتاق را بساز",s1p:"خراس را روی حساب رایگان کلادفلر خودت راه بینداز و یک اتاق با کد تصادفی بساز؛ اولین نفری که وارد شود میزبان می‌شود و تنظیمات اتاق دست اوست.",
  s2h:"لینک را بفرست",s2p:"لینک، کد یا کیو‌آر اتاق را برای دوست‌هایت بفرست؛ با همان کد هم می‌شود وارد شد و حساب و نصب لازم نیست.",
  s3h:"گفت‌وگو کنید",s3p:"هرکس در لابی تصویر خودش را می‌بیند و با ورود، صدا و تصویرش از مرکز تماس کلادفلر برای بقیه پخش می‌شود.",
- hostH:"خودت میزبانی کن",hostSub:"چهار راه، از راحت به فنی. جزئیات کامل در README پروژه است.",
+ hostH:"خودت میزبانی کن",hostSub:"سه راه، از راحت به فنی. جزئیات کامل در README پروژه است.",
  tagEasy:"راحت‌ترین",tagAuto:"خودکار",tagManual:"دستی",
- host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ هیچ مقداری خواسته نمی‌شود. بعد نشانی ورکرت را باز کن تا خود خراس با یک توکن کم‌اجازه همه‌چیز را بسازد.",
+ host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ هیچ مقداری خواسته نمی‌شود. بعد بلافاصله نشانی ورکرت را باز کن تا خود خراس با یک توکن کم‌اجازه همه‌چیز را بسازد؛ تا وقتی نصب تمام نشده نشانی را پخش نکن.",
  host2h:"نصب سبک، همه‌ی سیستم‌ها",host2p:"هرجا bash و curl باشد: ترموکس، لینوکس، مک، ویندوز با WSL یا Git Bash. هیچ‌چیز نصب نمی‌شود؛ یک دستور بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.",
  host3h:"راه‌اندازی دستی",host3p:"کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.",
   tagAuto2:"خودکار",setupH:"نصب سبک، همه‌ی سیستم‌ها",
   setupP:"این دستور را در ترموکس، لینوکس، مک یا ویندوز (WSL یا Git Bash) بزن؛ هیچ‌چیز نصب نمی‌شود (فقط bash و curl). اسکریپت سورس را از گیت‌هاب می‌گیرد، اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد.",
-  copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",
+  copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",copyFail:"دستی کپی کن ↑",
   setupTokenH:"<b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:",
   setupTokenP:"اسکریپت پیش از خواستن توکن، لینک آماده‌ی ساخت توکن با اجازه‌های ازپیش‌انتخاب‌شده را چاپ می‌کند و سعی می‌کند در مرورگر بازش کند؛ توکن با ورودی مخفی خواسته می‌شود؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.",
   setupWarn:"<b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکن را هرگز در صفحه‌ی عمومی نچسبان؛ تنها استثنا صفحه‌ی راه‌اندازی خود خراس روی ورکر خودت است که توکن را ذخیره و لاگ نمی‌کند و بعد از نصب قفل می‌شود.",
@@ -227,14 +228,14 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
  s1h:"Create a room",s1p:"Deploy Khras to your own free Cloudflare account and create a room with a random code; the first person to enter becomes host and controls the room settings.",
  s2h:"Send the link",s2p:"Share the room link, code, or QR with your friends; the code alone also joins, and no account or install is needed.",
  s3h:"Talk",s3p:"Everyone previews themselves in the lobby; on joining, Cloudflare's SFU distributes audio and video to the rest.",
- hostH:"Self-host it",hostSub:"Four ways, from easy to technical. Full details are in the project README.",
+ hostH:"Self-host it",hostSub:"Three ways, from easy to technical. Full details are in the project README.",
  tagEasy:"Easiest",tagAuto:"Automatic",tagManual:"Manual",
- host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; nothing is asked. Then open your Worker URL and Khras itself builds everything with one least-privilege token.",
+ host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; nothing is asked. Then open your Worker URL right away and Khras itself builds everything with one least-privilege token; do not share the URL until setup is done.",
  host2h:"Lite setup, any system",host2p:"Anywhere bash and curl exist: Termux, Linux, macOS, Windows via WSL or Git Bash. Installs nothing; one command creates everything and prints your ready link.",
  host3h:"Manual setup",host3p:"Put keys only as secrets, never in code; then deploy with wrangler.",
   tagAuto2:"Automatic",setupH:"Lite setup, any system",
   setupP:"Run this in Termux, Linux, macOS, or Windows (WSL or Git Bash); it installs nothing (only bash and curl). The script downloads the source from GitHub, creates the call app and TURN key, deploys Khras, and prints your ready link.",
-  copyBtn:"Copy command",copiedBtn:"Copied ✓",
+  copyBtn:"Copy command",copiedBtn:"Copied ✓",copyFail:"Copy it manually ↑",
   setupTokenH:"<b>Token needed:</b> create a Cloudflare API token with least-privilege permissions only, scoped to that one account, with the shortest expiry allowed:",
   setupTokenP:"Before asking, the script prints the ready-made token link with permissions pre-selected and tries to open it in your browser; the token is asked with hidden input; never put it on a command line or in an environment variable. It stays on your device and goes directly to Cloudflare — never sent to us or stored anywhere.",
   setupWarn:"<b>Delete the token in the Cloudflare dashboard once setup finishes.</b> Khras does not need it to run. Never paste the token into a public page; the only exception is Khras's own setup page on your own Worker, which never stores or logs it and locks after setup.",
@@ -284,7 +285,13 @@ document.getElementById("copySetup").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText("curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh");
     btn.textContent=T[document.documentElement.lang].copiedBtn;
     setTimeout(()=>{btn.textContent=T[document.documentElement.lang].copyBtn},2000);
-  }catch(e){}
+  }catch(e){
+    // کلیپ‌بورد در دسترس نیست: دستور را انتخاب کن تا دستی کپی شود.
+    const code=document.getElementById("setupCmd"),r=document.createRange();
+    r.selectNodeContents(code);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+    btn.textContent=T[document.documentElement.lang].copyFail;
+    setTimeout(()=>{btn.textContent=T[document.documentElement.lang].copyBtn},3000);
+  }
 });
 document.getElementById("langBtn").addEventListener("click",()=>{
   cur=(document.documentElement.lang==="fa")?"en":"fa"; apply(cur);

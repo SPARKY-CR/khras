@@ -33,6 +33,9 @@ read -r  APP_URL
 read -rs WEBHOOK_SECRET; echo
 printf 'BOT_TOKEN=%s\nAPP_URL=%s\nWEBHOOK_SECRET=%s\n' \
   "$BOT_TOKEN" "$APP_URL" "$WEBHOOK_SECRET" > "$f"
+case "$BOT_TOKEN" in [0-9]*:[A-Za-z0-9_-]*) ;; *) echo "bad BOT_TOKEN shape" >&2; exit 1;; esac
+case "$WEBHOOK_SECRET" in *[!A-Za-z0-9_-]*|"") echo "WEBHOOK_SECRET: use openssl rand -hex 32" >&2; exit 1;; esac
+case "$APP_URL" in https://*[!A-Za-z0-9.:/-]*|*://*/*/*) echo "APP_URL must be a bare https origin" >&2; exit 1;; esac
 unset BOT_TOKEN APP_URL WEBHOOK_SECRET
 cd bot
 npx wrangler deploy --secrets-file "$f"
@@ -61,6 +64,8 @@ BOT_USERNAME = "YourBot"
 ```bash
 read -rs BOT_TOKEN; echo
 read -rs WEBHOOK_SECRET; echo
+case "$BOT_TOKEN" in [0-9]*:[A-Za-z0-9_-]*) ;; *) echo "bad BOT_TOKEN shape" >&2; exit 1;; esac
+case "$WEBHOOK_SECRET" in *[!A-Za-z0-9_-]*|"") echo "WEBHOOK_SECRET: use openssl rand -hex 32" >&2; exit 1;; esac
 printf 'url = "https://api.telegram.org/bot%s/setWebhook"\ndata-urlencode = "url=https://khras-bot.example.workers.dev/"\ndata-urlencode = "secret_token=%s"\ndata-urlencode = "allowed_updates=[\\"message\\"]"\n' \
   "$BOT_TOKEN" "$WEBHOOK_SECRET" | curl -sS -K -
 echo
@@ -110,6 +115,9 @@ read -r  APP_URL
 read -rs WEBHOOK_SECRET; echo
 printf 'BOT_TOKEN=%s\nAPP_URL=%s\nWEBHOOK_SECRET=%s\n' \
   "$BOT_TOKEN" "$APP_URL" "$WEBHOOK_SECRET" > "$f"
+case "$BOT_TOKEN" in [0-9]*:[A-Za-z0-9_-]*) ;; *) echo "bad BOT_TOKEN shape" >&2; exit 1;; esac
+case "$WEBHOOK_SECRET" in *[!A-Za-z0-9_-]*|"") echo "WEBHOOK_SECRET: use openssl rand -hex 32" >&2; exit 1;; esac
+case "$APP_URL" in https://*[!A-Za-z0-9.:/-]*|*://*/*/*) echo "APP_URL must be a bare https origin" >&2; exit 1;; esac
 unset BOT_TOKEN APP_URL WEBHOOK_SECRET
 cd bot
 npx wrangler deploy --secrets-file "$f"
@@ -139,6 +147,8 @@ extra:
 ```bash
 read -rs BOT_TOKEN; echo
 read -rs WEBHOOK_SECRET; echo
+case "$BOT_TOKEN" in [0-9]*:[A-Za-z0-9_-]*) ;; *) echo "bad BOT_TOKEN shape" >&2; exit 1;; esac
+case "$WEBHOOK_SECRET" in *[!A-Za-z0-9_-]*|"") echo "WEBHOOK_SECRET: use openssl rand -hex 32" >&2; exit 1;; esac
 printf 'url = "https://api.telegram.org/bot%s/setWebhook"\ndata-urlencode = "url=https://khras-bot.example.workers.dev/"\ndata-urlencode = "secret_token=%s"\ndata-urlencode = "allowed_updates=[\\"message\\"]"\n' \
   "$BOT_TOKEN" "$WEBHOOK_SECRET" | curl -sS -K -
 echo

@@ -60,11 +60,12 @@ git clone https://github.com/SPARKY-CR/khras && cd khras
 
 **راه ۴ — دستی:** کلیدها را فقط به‌صورت secret بگذارید، هرگز داخل کد یا فایل کانفیگ:
 
-چون `SFU_APP_ID` و `SFU_APP_SECRET` در `wrangler.toml` اجباری اعلام شده‌اند، دیپلوی اول باید secretها را همراهش ببرد. فایل موقت را با `mktemp` بسازید، پیش از نوشتن هر مقداری `chmod 600` کنید و مقدارها را با ورودی مخفی (`read -rs`) بگیرید تا نه در تاریخچه‌ی شل بمانند، نه در آرگومان هیچ دستوری دیده شوند. secret را هرگز با heredoc ننویسید:
+`wrangler.toml` هیچ secretی را اجباری نکرده است (تا دکمه‌ی دیپلوی ورکر را بالا بیاورد و صفحه‌ی راه‌اندازی نشان دهد)؛ در راه دستی بهتر است secretها با همان دیپلوی اول بروند تا اصلاً پنجره‌ی «ورکر بدون تنظیمات» باز نشود و نشانی را هم تا پایان نصب پخش نکنید. فایل موقت را با `mktemp` بسازید، پیش از نوشتن هر مقداری `chmod 600` کنید و مقدارها را با ورودی مخفی (`read -rs`) بگیرید تا نه در تاریخچه‌ی شل بمانند، نه در آرگومان هیچ دستوری دیده شوند. secret را هرگز با heredoc ننویسید:
 
 ```bash
 f=$(mktemp)
 chmod 600 "$f"
+trap 'rm -f "$f"' EXIT
 read -r  SFU_APP_ID
 read -rs SFU_APP_SECRET; echo
 read -r  TURN_KEY_ID        # اختیاری؛ خالی بگذارید اگر ندارید
@@ -72,9 +73,12 @@ read -rs TURN_KEY_SECRET; echo
 printf 'SFU_APP_ID=%s\nSFU_APP_SECRET=%s\n' "$SFU_APP_ID" "$SFU_APP_SECRET" > "$f"
 [ -n "$TURN_KEY_ID" ] && printf 'TURN_KEY_ID=%s\n' "$TURN_KEY_ID" >> "$f"
 [ -n "$TURN_KEY_SECRET" ] && printf 'TURN_KEY_SECRET=%s\n' "$TURN_KEY_SECRET" >> "$f"
+for v in "$SFU_APP_ID" "$SFU_APP_SECRET" "$TURN_KEY_ID" "$TURN_KEY_SECRET"; do
+  case "$v" in *[!A-Za-z0-9_-]*) echo "unexpected character in a secret; stop" >&2; exit 1;; esac
+done
 unset SFU_APP_ID SFU_APP_SECRET TURN_KEY_ID TURN_KEY_SECRET
 npx wrangler deploy --secrets-file "$f"
-rm -f "$f"
+rm -f "$f"; trap - EXIT
 ```
 
 بعد از دیپلوی اول، عوض‌کردن هر secret با `npx wrangler secret put <NAME>` انجام می‌شود (مقدار را با ورودی مخفی می‌خواهد).
@@ -192,11 +196,12 @@ git clone https://github.com/SPARKY-CR/khras && cd khras
 
 **Way 4 — manual:** set the keys only as secrets, never in code or config files:
 
-Because `SFU_APP_ID` and `SFU_APP_SECRET` are declared required in `wrangler.toml`, the first deploy must carry the secrets along. Create the temporary file with `mktemp`, `chmod 600` it before writing any value, and read values with hidden input (`read -rs`) so they land neither in shell history nor in any command's arguments. Never write secrets with a heredoc:
+`wrangler.toml` declares no required secrets (so the deploy button can bring the Worker up and show the setup page); on the manual route, carry the secrets with the first deploy anyway so there is no unconfigured-Worker window, and do not share the URL until setup is done. Create the temporary file with `mktemp`, `chmod 600` it before writing any value, and read values with hidden input (`read -rs`) so they land neither in shell history nor in any command's arguments. Never write secrets with a heredoc:
 
 ```bash
 f=$(mktemp)
 chmod 600 "$f"
+trap 'rm -f "$f"' EXIT
 read -r  SFU_APP_ID
 read -rs SFU_APP_SECRET; echo
 read -r  TURN_KEY_ID        # optional; leave empty if you have none
@@ -204,9 +209,12 @@ read -rs TURN_KEY_SECRET; echo
 printf 'SFU_APP_ID=%s\nSFU_APP_SECRET=%s\n' "$SFU_APP_ID" "$SFU_APP_SECRET" > "$f"
 [ -n "$TURN_KEY_ID" ] && printf 'TURN_KEY_ID=%s\n' "$TURN_KEY_ID" >> "$f"
 [ -n "$TURN_KEY_SECRET" ] && printf 'TURN_KEY_SECRET=%s\n' "$TURN_KEY_SECRET" >> "$f"
+for v in "$SFU_APP_ID" "$SFU_APP_SECRET" "$TURN_KEY_ID" "$TURN_KEY_SECRET"; do
+  case "$v" in *[!A-Za-z0-9_-]*) echo "unexpected character in a secret; stop" >&2; exit 1;; esac
+done
 unset SFU_APP_ID SFU_APP_SECRET TURN_KEY_ID TURN_KEY_SECRET
 npx wrangler deploy --secrets-file "$f"
-rm -f "$f"
+rm -f "$f"; trap - EXIT
 ```
 
 After the first deploy, change any secret with `npx wrangler secret put <NAME>` (it prompts with hidden input).

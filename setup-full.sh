@@ -29,7 +29,16 @@
 # tests) · --force (overwrite an existing Worker with the same name without
 # asking; without it, an existing name needs confirmation)
 set -euo pipefail
+umask 077
 cd "$(dirname "$0")"
+# Refuse to run from the wrong tree (e.g. a symlink in another folder):
+# deploying whatever wrangler.toml happens to be there would be a surprise.
+if [ ! -f src/worker.js ] || [ ! -f wrangler.toml ]; then
+  echo "Error: run setup-full.sh from a Khras clone (src/worker.js and" >&2
+  echo "wrangler.toml not found next to it). For a one-file install use" >&2
+  echo "setup.sh instead (bash + curl only)." >&2
+  exit 1
+fi
 
 API="https://api.cloudflare.com/client/v4"
 
@@ -102,6 +111,20 @@ valid_account_id() {
   [[ "$1" =~ ^[0-9a-fA-F]{32}$ ]]
 }
 
+# Normalize a pasted token: trim CR/space, optional "Bearer " prefix and
+# surrounding quotes (common copy accidents), then enforce the same shape
+# the in-worker setup page accepts. Prints nothing on bad shape.
+normalize_token() {
+  local v="$1"
+  v=${v%$'\r'}
+  v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+  case "$v" in [Bb]earer\ *) v=${v#* };; esac
+  v=${v#"${v%%[![:space:]]*}"}
+  case "$v" in \"*\"|\'*\') v=${v:1:${#v}-2};; esac
+  if [[ "$v" =~ ^[A-Za-z0-9._-]{20,200}$ ]]; then printf '%s' "$v"; fi
+}
+valid_resource_id() { [[ "$1" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; }
+
 # Is $2 one of the account IDs listed (tab-separated) in $1? Fixed-string,
 # whole-line match: an ID containing regex characters must match literally.
 account_listed() {
@@ -154,8 +177,13 @@ def pick(*keys):
         if isinstance(r, dict) and r.get(k):
             return str(r[k])
     return ""
+import re
 i = pick("uid", "id", "appId", "keyId")
 s = pick("secret", "appSecret", "token", "key")
+if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", i):
+    i, s = "", ""
+if any(ord(c) < 33 or ord(c) == 127 for c in s):
+    s = ""  # unusable secret; id still printed so cleanup can delete it
 # Print the id even without a secret: the resource was created, and cleanup
 # needs its id to delete it instead of orphaning it.
 if i:
@@ -171,9 +199,14 @@ try:
     r = json.load(sys.stdin).get("result") or []
 except Exception:
     sys.exit(0)
+import re
 for a in r:
-    if isinstance(a, dict) and a.get("id"):
-        print(str(a["id"]) + "\t" + str(a.get("name") or ""))
+    if isinstance(a, dict) and re.fullmatch(r"[0-9a-fA-F]{32}", str(a.get("id") or "")):
+        # Account names are attacker-controlled text: strip controls/tabs/
+        # newlines so a name cannot forge extra account lines or escapes.
+        name = "".join(c if 32 <= ord(c) != 127 else " "
+                       for c in str(a.get("name") or ""))
+        print(str(a["id"]) + "\t" + name)
 '
 }
 
@@ -200,8 +233,8 @@ if [ "$MODE" = "self-test" ]; then
   [ "$out" = "app123 " ] || { echo "FAIL id-only parse: '$out'"; exit 1; }
   out=$(echo '{"success":false,"errors":[{"message":"nope"}]}' | parse_id_secret)
   [ -z "$out" ] || { echo "FAIL error parse: $out"; exit 1; }
-  out=$(echo '{"result":[{"id":"aaa","name":"One"},{"id":"bbb","name":"Two"}]}' | parse_accounts)
-  [ "$out" = "$(printf 'aaa\tOne\nbbb\tTwo')" ] || { echo "FAIL accounts parse: $out"; exit 1; }
+  out=$(echo '{"result":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"One"},{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Two"}]}' | parse_accounts)
+  [ "$out" = "$(printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tOne\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\tTwo')" ] || { echo "FAIL accounts parse: $out"; exit 1; }
   out=$(echo '{"result":{"subdomain":"myname"}}' | parse_subdomain)
   [ "$out" = "myname" ] || { echo "FAIL subdomain parse: $out"; exit 1; }
   out=$(echo '{"result":{"subdomain":null}}' | parse_subdomain)
@@ -245,6 +278,14 @@ if [ "$MODE" = "self-test" ]; then
     echo "FAIL marker false positive"; exit 1
   fi
 
+  [ "$(normalize_token 'Bearer tok_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')" = \
+      'tok_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' ] || { echo "FAIL normalize bearer"; exit 1; }
+  [ -z "$(normalize_token 'has spaces in it for sure ok')" ] || {
+    echo "FAIL normalize spaces accepted"; exit 1; }
+  out=$(printf '%s' '{"result":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"x\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\tFake\u001b[31m"}]}' | parse_accounts)
+  [ "$(printf '%s\n' "$out" | wc -l)" = 1 ] || { echo "FAIL account name injection: $out"; exit 1; }
+  out=$(echo '{"result":{"uid":"../../victim","secret":"s"}}' | parse_id_secret)
+  [ -z "$out" ] || { echo "FAIL traversal id accepted: $out"; exit 1; }
   # Token template link: exact least-privilege permissions pre-selected,
   # help prints it, and the browser-open attempt is best-effort.
   case "$TOKEN_TEMPLATE_URL" in
@@ -376,6 +417,10 @@ trap 'exit 143' TERM
 # Warm the npx cache BEFORE the token is read or placed in any environment:
 # downloading/executing the wrangler package must not happen with a live
 # token in reach. The deploy later reuses this cache.
+if [ -n "$TOKEN" ]; then
+  TOKEN=$(normalize_token "$TOKEN")
+  [ -n "$TOKEN" ] || { echo "Error: token from environment has a bad shape." >&2; exit 1; }
+fi
 echo "Preparing wrangler@$WRANGLER_VERSION (npx cache)…"
 if ! npx --yes "wrangler@$WRANGLER_VERSION" --version >/dev/null; then
   echo "Error: could not download/run wrangler via npx (network problem?)." >&2
@@ -387,8 +432,11 @@ if [ -z "$TOKEN" ]; then
   open_token_page
   printf "Paste your Cloudflare API token (hidden): "
   read -rs TOKEN; echo
+  TOKEN=$(normalize_token "$TOKEN")
 fi
-[ -n "$TOKEN" ] || { echo "No token given."; exit 1; }
+[ -n "$TOKEN" ] || {
+  echo "That does not look like a Cloudflare API token; copy it again." >&2
+  exit 1; }
 
 # api_raw METHOD PATH [JSON] — sets API_CODE/API_BODY, returns nonzero only
 # on a network failure. The token goes to curl on stdin via -K (config),
@@ -437,7 +485,8 @@ api() {
     echo "Error: could not reach the Cloudflare API (network problem?)." >&2
     return 1
   fi
-  if [ "$API_CODE" -lt 200 ] 2>/dev/null || [ "$API_CODE" -ge 300 ] 2>/dev/null; then
+  if [ "$API_CODE" -lt 200 ] 2>/dev/null || [ "$API_CODE" -ge 300 ] 2>/dev/null || \
+     [[ "$API_BODY" =~ \"success\"[[:space:]]*:[[:space:]]*false ]]; then
     print_api_error "$method" "$path" "$API_CODE" "$API_BODY"
     return 1
   fi
@@ -445,13 +494,14 @@ api() {
 }
 
 echo "1/6 Finding your Cloudflare account…"
-accounts=$(api GET /accounts | parse_accounts) || {
+accounts=$(api GET "/accounts?per_page=50" | parse_accounts) || {
   echo "Could not read accounts. Check the token (see the error above)." >&2; exit 1; }
 [ -n "$accounts" ] || {
   echo "The token cannot see any account. Check its permissions (see header)." >&2; exit 1; }
 
 if [ -n "$ACCOUNT_ID" ]; then
-  if ! account_listed "$accounts" "$ACCOUNT_ID"; then
+  acct_count=$(printf '%s\n' "$accounts" | wc -l)
+  if ! account_listed "$accounts" "$ACCOUNT_ID" && [ "$acct_count" -lt 50 ]; then
     echo "Error: CF_ACCOUNT_ID=$ACCOUNT_ID is not among the accounts this token can see:" >&2
     printf '%s\n' "$accounts" | while IFS=$'\t' read -r id name; do
       echo "  $id  $name" >&2
@@ -470,8 +520,9 @@ else
       printf "Which account number should Khras deploy to? "
       read -r choice
       ACCOUNT_ID=""
-      if [[ "$choice" =~ ^[0-9]+$ ]]; then
-        ACCOUNT_ID=$(printf '%s\n' "$accounts" | sed -n "${choice}p" | cut -f1 || true)
+      if [[ "$choice" =~ ^[0-9]{1,9}$ ]] && [ "$((10#$choice))" -ge 1 ] && \
+         [ "$((10#$choice))" -le "$count" ]; then
+        ACCOUNT_ID=$(printf '%s\n' "$accounts" | sed -n "$((10#$choice))p" | cut -f1 || true)
       fi
       # Also accept a pasted account id instead of a number.
       if [ -z "${ACCOUNT_ID:-}" ] && account_listed "$accounts" "$choice"; then
@@ -538,6 +589,10 @@ case "$API_CODE" in
     exit 1
     ;;
 esac
+if [ -n "$SUBDOMAIN" ] && ! valid_subdomain "$SUBDOMAIN"; then
+  echo "Error: Cloudflare returned an invalid workers.dev subdomain." >&2
+  exit 1
+fi
 if [ -n "$SUBDOMAIN" ]; then
   echo "   workers.dev subdomain: $SUBDOMAIN"
 else
@@ -598,8 +653,14 @@ echo "4/6 Creating TURN key (optional fallback)…"
 turn_out=$(api POST "/accounts/$ACCOUNT_ID/calls/turn_keys" "{\"name\":\"$WORKER_NAME\"}" | parse_id_secret) || turn_out=""
 read -r TURN_KEY_ID TURN_KEY_SECRET <<<"${turn_out:-}"
 if [ -n "${TURN_KEY_ID:-}" ] && [ -z "${TURN_KEY_SECRET:-}" ]; then
-  # Created but unusable: remember the ID so cleanup can delete it.
-  echo "   TURN key response had no secret — continuing STUN-only."
+  echo "   TURN key response had no secret — deleting it, continuing STUN-only."
+  if api DELETE "/accounts/$ACCOUNT_ID/calls/turn_keys/$TURN_KEY_ID" \
+       >/dev/null 2>&1; then
+    TURN_KEY_ID=""
+  else
+    echo "   Could not delete TURN key $TURN_KEY_ID — delete it in the" >&2
+    echo "   dashboard (Realtime) so it does not linger." >&2
+  fi
   TURN_KEY_SECRET=""
 elif [ -z "${TURN_KEY_ID:-}" ]; then
   echo "   TURN key failed — continuing STUN-only (calls still work on most networks)."
