@@ -45,17 +45,17 @@ Worker و Durable Object روی پلن رایگان‌اند. SFU و TURN با �
 
 توجه: دکمه‌ی دیپلوی فقط خود خراس را راه می‌اندازد؛ ربات تلگرام جزو آن نیست و جداگانه از پوشه‌ی `bot/` دیپلوی می‌شود (راهنما در `bot/README.md`).
 
-**راه ۲ — نصب سبک گوشی با ترموکس (بدون نصب هیچ‌چیز):** فقط ترموکس لازم است؛ اسکریپت با bash و curl پیش‌فرض ترموکس کار می‌کند و هیچ‌چیز دیگری نصب نمی‌کند (نه git، نه Node، نه Python، نه wrangler). سورس Worker را از گیت‌هاب می‌گیرد، اپ SFU و کلید TURN را می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. همان توکن کم‌اجازه‌ی راه ۳ لازم است؛ توکن با ورودی مخفی خواسته می‌شود و بعد از نصب باید در داشبورد حذف شود:
+**راه ۲ — نصب سبک، روی همه‌ی سیستم‌ها (بدون نصب هیچ‌چیز):** هر سیستمی که bash و curl داشته باشد کار می‌کند — ترموکس گوشی، لینوکس، مک و ویندوز با WSL یا Git Bash؛ اسکریپت با همان bash و curl کار می‌کند و هیچ‌چیز دیگری نصب نمی‌کند (نه git، نه Node، نه Python، نه wrangler). سورس Worker را از گیت‌هاب می‌گیرد، اپ SFU و کلید TURN را می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. همان توکن کم‌اجازه‌ی راه ۳ لازم است؛ اسکریپت پیش از خواستن توکن، لینک آماده‌ی ساخت توکن با اجازه‌های ازپیش‌انتخاب‌شده را چاپ می‌کند و سعی می‌کند در مرورگر بازش کند و توکن با ورودی مخفی خواسته می‌شود و بعد از نصب باید در داشبورد حذف شود:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh
+curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh
 ```
 
-**راه ۳ — اسکریپت خودکار (یک دستور):** خودش SFU app و کلید TURN می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. فقط یک توکن API کلادفلر با کمترین اجازه‌ها لازم دارد (Workers Scripts: Edit، Cloudflare Realtime: Edit، Account Settings: Read)؛ توکن را فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضای ممکن بسازید و بعد از تمام‌شدن نصب در داشبورد حذفش کنید (برای کارکردن خراس لازم نیست). اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در متغیر محیطی یا خط فرمان نگذارید:
+**راه ۳ — اسکریپت کامل خودکار (یک دستور، با git و Node):** خودش SFU app و کلید TURN می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد. فقط یک توکن API کلادفلر با کمترین اجازه‌ها لازم دارد (Workers Scripts: Edit، Cloudflare Realtime: Edit، Account Settings: Read)؛ توکن را فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضای ممکن بسازید و بعد از تمام‌شدن نصب در داشبورد حذفش کنید (برای کارکردن خراس لازم نیست). اسکریپت پیش از خواستن توکن، لینک آماده‌ی ساخت توکن با اجازه‌های ازپیش‌انتخاب‌شده را چاپ می‌کند و سعی می‌کند در مرورگر بازش کند؛ توکن با ورودی مخفی خواسته می‌شود و آن را در متغیر محیطی یا خط فرمان نگذارید:
 
 ```bash
 git clone https://github.com/SPARKY-CR/khras && cd khras
-./setup.sh
+./setup-full.sh
 ```
 
 **راه ۴ — دستی:** کلیدها را فقط به‌صورت secret بگذارید، هرگز داخل کد یا فایل کانفیگ:
@@ -86,8 +86,8 @@ node test/bot.mjs        # ربات تلگرام با API جعلی؛ بدون ش
 node test/e2ee.mjs       # واحد رمزنگاری سرتاسری: فریم، چت، چرخش کلید، دستکاری
 node test/password.mjs   # امنیت رمز اتاق: PBKDF2 و سقف تلاش (بخش زنده با دادن نشانی ورکر)
 node test/audit.mjs      # رگرسیون ممیزی: ورود، تأیید، اخراج، محدودیت نرخ (آفلاین)
-./setup.sh --self-test   # تست آفلاین اسکریپت نصب
-./setup-phone.sh --self-test   # تست آفلاین نصب سبک گوشی
+./setup-full.sh --self-test   # تست آفلاین اسکریپت نصب کامل
+./setup.sh --self-test   # تست آفلاین نصب سبک
 node test/setup.mjs      # راه‌اندازی داخل ورکر با API جعلی؛ بدون شبکه
 node test/sfu.mjs https://<your-worker>.workers.dev            # زنده: صفحه، حضور، API و session واقعی SFU
 node test/host-settings.mjs https://<your-worker>.workers.dev  # زنده: قوانین میزبان و تنظیمات اتاق
@@ -177,17 +177,17 @@ Four ways, easiest first:
 
 Note: the deploy button sets up Khras itself only; the Telegram bot is not part of it and is deployed separately from the `bot/` folder (see `bot/README.md`).
 
-**Way 2 — phone-light Termux setup (installs nothing):** only Termux is needed; the script uses Termux's default bash and curl and installs nothing else (no git, Node, Python, or wrangler). It downloads the Worker source from GitHub, creates the SFU app and TURN key, deploys, and prints your ready URL. It needs the same least-privilege token as Way 3, asked with hidden input; delete the token in the dashboard after setup:
+**Way 2 — lite setup, any system (installs nothing):** works anywhere bash and curl exist — Termux on Android, Linux, macOS, and Windows via WSL or Git Bash; the script uses that bash and curl and installs nothing else (no git, Node, Python, or wrangler). It downloads the Worker source from GitHub, creates the SFU app and TURN key, deploys, and prints your ready URL. It needs the same least-privilege token as Way 3; before asking, the script prints the ready-made token link with permissions pre-selected and tries to open it in your browser, then asks with hidden input; delete the token in the dashboard after setup:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh
+curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh
 ```
 
-**Way 3 — automatic script (one command):** creates the SFU app and TURN key, deploys, and prints your ready URL. Needs a Cloudflare API token with least-privilege permissions only (Workers Scripts: Edit, Cloudflare Realtime: Edit, Account Settings: Read); scope it to that one account with the shortest expiry allowed, and delete it in the dashboard once setup finishes (Khras does not need it to run). The script asks for the token with hidden input; never put it in an environment variable or on a command line:
+**Way 3 — full automatic script (one command, with git and Node):** creates the SFU app and TURN key, deploys, and prints your ready URL. Needs a Cloudflare API token with least-privilege permissions only (Workers Scripts: Edit, Cloudflare Realtime: Edit, Account Settings: Read); scope it to that one account with the shortest expiry allowed, and delete it in the dashboard once setup finishes (Khras does not need it to run). Before asking, the script prints the ready-made token link with permissions pre-selected and tries to open it in your browser; the token is asked with hidden input — never put it in an environment variable or on a command line:
 
 ```bash
 git clone https://github.com/SPARKY-CR/khras && cd khras
-./setup.sh
+./setup-full.sh
 ```
 
 **Way 4 — manual:** set the keys only as secrets, never in code or config files:
@@ -218,8 +218,8 @@ node test/bot.mjs        # Telegram bot against a fake API; no network
 node test/e2ee.mjs       # E2EE unit test: frames, chat, key rotation, tampering
 node test/password.mjs   # room-password security: PBKDF2 and attempt caps (live part with a worker URL)
 node test/audit.mjs      # audit regression: joins, approval, kicks, rate limits (offline)
-./setup.sh --self-test   # offline setup-script tests
-./setup-phone.sh --self-test   # offline phone-light setup tests
+./setup-full.sh --self-test   # offline full setup-script tests
+./setup.sh --self-test   # offline lite setup tests
 node test/setup.mjs      # in-worker setup against a fake API; no network
 node test/sfu.mjs https://<your-worker>.workers.dev            # live: page, presence, API, real SFU session
 node test/host-settings.mjs https://<your-worker>.workers.dev  # live: host rules and room settings
