@@ -131,7 +131,6 @@ node test/host-settings.mjs https://<your-worker>.workers.dev  # زنده: قو�
 ### وضعیت
 
 - نسخه‌ی SFU ساخته و دیپلوی شده است؛ تست خودکار بالا پاس می‌شود.
-- تست صدا و تصویر با دو گوشی واقعی (وای‌فای و اینترنت موبایل، بدون فیلترشکن) هنوز انجام نشده است.
 - ربات تلگرام برای فرستادن لینک در پوشه‌ی `bot/` آماده است؛ یک Worker جداست (`bot/wrangler.toml`) و به توکن BotFather، نشانی خراس و `WEBHOOK_SECRET` اجباری نیاز دارد (راه‌اندازی در `bot/README.md`). اتاقی که ربات می‌سازد پیش‌فرض E2EE دارد و خصوصی است و اولین واردشونده میزبان و صاحب تنظیمات است؛ ربات همین را در پیامش می‌گوید.
 - رمزنگاری سرتاسری، تأیید میزبان، اتاق عمومی/خصوصی و رمز اتاق ساخته و با تست خودکار و مرورگر هدلس سنجیده شده‌اند؛ اندازه‌گیری روی گوشی واقعی ضعیف و سافاری واقعی هنوز مانده است.
 
@@ -267,7 +266,6 @@ The live tests check the page, two clients joining a room, API authentication, I
 ### Status
 
 - The SFU version is built and deployed; the automated test above passes.
-- Real two-phone audio/video testing (Wi-Fi and mobile data, no VPN) has not been done yet.
 - The Telegram invite bot is ready in `bot/`; it is a separate Worker (`bot/wrangler.toml`) needing a BotFather token, your Khras URL, and a mandatory `WEBHOOK_SECRET` (setup in `bot/README.md`). A room it creates has E2EE on and is private by default, and the first person to enter is host and owns the settings; the bot says so in its message.
 - End-to-end encryption, host approval, public/private rooms and room password are built and checked with automated and headless-browser tests; measuring on a real weak phone and real Safari still remains.
 
