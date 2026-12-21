@@ -2378,9 +2378,346 @@ function pngResponse(b64) {
   }) });
 }
 
+const SETUP_PAGE = `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خراس — راه‌اندازی</title>
+<style>
+@font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Regular.woff2) format("woff2");font-weight:400}
+@font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Bold.woff2) format("woff2");font-weight:700}
+*{box-sizing:border-box}
+html[lang=en] body{font-family:system-ui,sans-serif}
+body{margin:0;background:#000;color:#f5f5f5;font-family:Vazirmatn,Tahoma,sans-serif;line-height:1.9}
+main{max-width:560px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:26px;margin:8px 0 4px}h1 .amber{color:#ffb84d}
+p{color:#c9c9c9;margin:8px 0}
+.card{background:#111;border:1px solid #2a2a2a;border-radius:20px;padding:20px;margin-top:18px}
+label{display:block;font-weight:700;margin:14px 0 6px}
+input{width:100%;background:#000;border:1px solid #3a3a3a;border-radius:12px;color:#f5f5f5;
+  padding:12px;font:inherit;direction:ltr;text-align:left}
+input:focus{outline:2px solid #ffb84d;border-color:transparent}
+button{width:100%;margin-top:20px;background:#ffb84d;color:#000;border:0;border-radius:14px;
+  padding:14px;font:inherit;font-weight:700;font-size:17px;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+.lang{background:none;border:1px solid #3a3a3a;color:#f5f5f5;width:auto;padding:6px 16px;
+  border-radius:999px;margin:0;font-size:14px}
+ul{margin:6px 0;padding-inline-start:22px;color:#c9c9c9}
+code{direction:ltr;unicode-bidi:embed;color:#ffb84d}
+.warn{border:1px solid rgba(255,184,77,.5);border-radius:14px;padding:12px 14px;color:#ffd9a0}
+#msg{margin-top:14px;min-height:28px}
+#msg.err{color:#ff8a80}#msg.ok{color:#9be29b}
+a{color:#ffb84d}
+.top{display:flex;justify-content:space-between;align-items:center}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><strong data-t="brand">خراس</strong>
+<button class="lang" id="langBtn" type="button">English</button></div>
+<h1 data-t="h1">یک قدم تا <span class="amber">خراس</span> خودت</h1>
+<p data-t="lead">ورکر تو بالا آمده؛ فقط مرکز تماس (SFU) و کلید TURN باید ساخته شوند. این صفحه خودش همه را می‌سازد و روی همین ورکر می‌گذارد؛ بعد از آن خراس آماده است و این صفحه برای همیشه بسته می‌شود.</p>
+<div class="card">
+<p data-t="tokenH"><b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب و با کوتاه‌ترین تاریخ انقضا، با این سه اجازه:</p>
+<ul>
+<li dir="ltr" style="text-align:left">Workers Scripts: Edit</li>
+<li dir="ltr" style="text-align:left">Calls: Edit (Cloudflare Realtime)</li>
+<li dir="ltr" style="text-align:left">Account Settings: Read</li>
+</ul>
+<p><a href="https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup" target="_blank" rel="noopener" data-t="dashLink">باز کردن صفحه‌ی توکن‌ها در داشبورد</a></p>
+<p class="warn" data-t="warn">این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن فقط در حافظه‌ی همین یک درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از تمام‌شدن نصب، توکن را در داشبورد حذف کن؛ برای کار کردن خراس لازم نیست.</p>
+<label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
+<input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Cloudflare API token">
+<label for="name" data-t="nameL">نام ورکر</label>
+<input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
+<label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
+<input id="account" type="text" autocomplete="off" spellcheck="false" placeholder="optional">
+<button id="go" type="button" data-t="go">بساز و راه بینداز</button>
+<div id="msg" role="status"></div>
+</div>
+<p data-t="alt">راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.</p>
+</main>
+<script>
+var T={
+fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس — راه‌اندازی",brand:"خراس",
+h1:'یک قدم تا <span class="amber">خراس</span> خودت',
+lead:"ورکر تو بالا آمده؛ فقط مرکز تماس (SFU) و کلید TURN باید ساخته شوند. این صفحه خودش همه را می‌سازد و روی همین ورکر می‌گذارد؛ بعد از آن خراس آماده است و این صفحه برای همیشه بسته می‌شود.",
+tokenH:"<b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب و با کوتاه‌ترین تاریخ انقضا، با این سه اجازه:",
+dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
+warn:"این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن فقط در حافظه‌ی همین یک درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از تمام‌شدن نصب، توکن را در داشبورد حذف کن؛ برای کار کردن خراس لازم نیست.",
+tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",
+accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",go:"بساز و راه بینداز",
+alt:"راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.",
+working:"در حال ساختن… چند ثانیه طول می‌کشد.",
+done:"تمام شد! خراس آماده است. حالا توکن را در داشبورد Cloudflare حذف کن. چند ثانیه دیگر صفحه‌ی خراس باز می‌شود…",
+errs:{"bad-token-format":"شکل توکن درست نیست؛ دوباره کپی کن.","token-rejected":"کلادفلر توکن را قبول نکرد؛ اجازه‌ها و حسابش را بررسی کن.",
+"multiple-accounts":"این توکن چند حساب دارد؛ شناسه‌ی حساب درست را هم وارد کن.","account-not-in-token":"این حساب جزو حساب‌های توکن نیست.",
+"script-not-found":"ورکری با این نام در آن حساب پیدا نشد؛ نام ورکر را بررسی کن.","name-mismatch":"نام ورکر با نشانی این صفحه یکی نیست.",
+"bad-name":"نام ورکر معتبر نیست.","sfu-create-failed":"ساختن مرکز تماس ناموفق بود؛ اجازه‌ی Cloudflare Realtime را بررسی کن.",
+"secret-set-failed":"گذاشتن کلیدها روی ورکر ناموفق بود؛ ساخته‌شده‌ها پاک شدند، دوباره تلاش کن.",
+"rate-limited":"تلاش زیاد شد؛ چند دقیقه صبر کن.","setup-busy":"یک نصب دیگر در حال انجام است؛ کمی صبر کن."},
+generic:"ناموفق بود؛ دوباره تلاش کن."},
+en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — setup",brand:"Khras",
+h1:'One step to your own <span class="amber">Khras</span>',
+lead:"Your Worker is up; only the call center (SFU) and TURN key remain. This page creates them and puts them on this very Worker. After that Khras is ready and this page closes forever.",
+tokenH:"<b>1) Create a least-privilege token:</b> in the Cloudflare dashboard under API Tokens, make a new token scoped to this one account with the shortest expiry, with these three permissions:",
+dashLink:"Create the token with these permissions pre-selected",
+warn:"Paste this token only here, on your own Worker — nowhere else. It stays only in this one request's memory; it is never stored or logged. Delete the token in the dashboard after setup; Khras does not need it to run.",
+tokenL:"2) Paste the token here",nameL:"Worker name",
+accountL:"Account ID (only if the token covers several accounts)",go:"Create and start",
+alt:"Other install routes (Termux and script) are in the project README; they do the same job.",
+working:"Creating… this takes a few seconds.",
+done:"Done! Khras is ready. Now delete the token in the Cloudflare dashboard. The Khras page opens in a few seconds…",
+errs:{"bad-token-format":"That does not look like a token; copy it again.","token-rejected":"Cloudflare rejected the token; check its permissions and account.",
+"multiple-accounts":"This token covers several accounts; enter the right account ID too.","account-not-in-token":"That account is not covered by this token.",
+"script-not-found":"No Worker with that name in that account; check the worker name.","name-mismatch":"Worker name does not match this page's address.",
+"bad-name":"Invalid worker name.","sfu-create-failed":"Creating the SFU app failed; check the Cloudflare Realtime permission.",
+"secret-set-failed":"Setting the keys on the Worker failed; created items were cleaned up, try again.",
+"rate-limited":"Too many attempts; wait a few minutes.","setup-busy":"Another setup is running; wait a moment."},
+generic:"It failed; please try again."}};
+var lang=/[?&]lang=en/.test(location.search)?"en":"fa";
+function apply(){
+  var t=T[lang];
+  document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;
+  document.title=t.title;document.getElementById("langBtn").textContent=t.btn;
+  document.querySelectorAll("[data-t]").forEach(function(el){
+    el.innerHTML=t[el.getAttribute("data-t")];});
+}
+document.getElementById("langBtn").addEventListener("click",function(){
+  lang=lang==="fa"?"en":"fa";apply();});
+apply();
+document.getElementById("go").addEventListener("click",async function(){
+  var btn=this,msg=document.getElementById("msg"),t=T[lang];
+  var token=document.getElementById("token").value.trim();
+  btn.disabled=true;msg.className="";msg.textContent=t.working;
+  try{
+    var res=await fetch("/api/setup",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:token,
+        name:document.getElementById("name").value.trim(),
+        accountId:document.getElementById("account").value.trim()})});
+    var data=await res.json().catch(function(){return{};});
+    document.getElementById("token").value="";
+    if(res.ok&&data.ok){
+      msg.className="ok";msg.textContent=t.done;
+      // نسخه‌ی تازه چند ثانیه طول می‌کشد تا همه‌جا برسد؛ تا آماده‌شدن صبر کن.
+      var tries=0;
+      (function poll(){
+        fetch("/",{cache:"no-store"}).then(function(r){return r.text();})
+        .then(function(html){
+          if(html.indexOf("اتاق تماس گروهی")>=0||++tries>20)location.href="/";
+          else setTimeout(poll,3000);
+        }).catch(function(){if(++tries>20)location.href="/";else setTimeout(poll,3000);});
+      })();
+    }else{
+      msg.className="err";
+      msg.textContent=t.errs[data.error]||t.generic;
+      btn.disabled=false;
+    }
+  }catch(e){
+    document.getElementById("token").value="";
+    msg.className="err";msg.textContent=t.generic;btn.disabled=false;
+  }
+});
+</script>
+</body>
+</html>`;
+
+// --- راه‌اندازی خودکار (فقط وقتی secretهای SFU نیستند) ---
+// دکمه‌ی Deploy بدون هیچ secretی ورکر را بالا می‌آورد؛ تا وقتی SFU تنظیم
+// نشده، همین ورکر صفحه‌ی راه‌اندازی نشان می‌دهد. مالک توکن کم‌اجازه‌ی
+// خودش را فقط به ورکر خودش می‌دهد؛ ورکر با آن اپ SFU و کلید TURN می‌سازد
+// و secretهای خودش را با API کلادفلر می‌گذارد. توکن فقط در حافظه‌ی همان
+// درخواست می‌ماند: ذخیره نمی‌شود، لاگ نمی‌شود، در پاسخ برنمی‌گردد.
+// به محض گذاشته‌شدن secretها، راه‌اندازی برای همیشه قفل می‌شود.
+function isConfigured(env) {
+  return !!(env && typeof env.SFU_APP_ID === "string" && env.SFU_APP_ID &&
+            typeof env.SFU_APP_SECRET === "string" && env.SFU_APP_SECRET);
+}
+const SETUP_NAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const SETUP_ACCOUNT_RE = /^[0-9a-fA-F]{32}$/;
+const SETUP_TOKEN_RE = /^[A-Za-z0-9._-]{20,200}$/;
+
+async function cfApi(token, method, path, body) {
+  let res;
+  try {
+    res = await fetch("https://api.cloudflare.com/client/v4" + path, {
+      method,
+      redirect: "manual",
+      headers: Object.assign(
+        { Authorization: "Bearer " + token },
+        body !== undefined ? { "Content-Type": "application/json" } : {}),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) { return { ok: false, status: 0, data: null }; }
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  return { ok: res.ok && !!(data && data.success), status: res.status, data };
+}
+function pickField(result, keys) {
+  if (!result || typeof result !== "object") return "";
+  for (const k of keys) {
+    if (typeof result[k] === "string" && result[k]) return result[k];
+  }
+  return "";
+}
+
+let setupInFlight = false;
+async function handleSetup(request, env, url) {
+  // مبدأ باید خود همین ورکر باشد؛ درخواست بدون Origin یا از جای دیگر رد است.
+  const origin = request.headers.get("Origin");
+  let originHost = "";
+  try { originHost = origin ? new URL(origin).host : ""; } catch (e) {}
+  if (!origin || originHost !== url.host) return json({ ok: false, error: "bad-origin" }, 403);
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && site !== "same-origin") return json({ ok: false, error: "bad-origin" }, 403);
+  if (!(request.headers.get("Content-Type") || "").includes("application/json")) {
+    return json({ ok: false, error: "bad-content-type" }, 415);
+  }
+  if (setupInFlight) return json({ ok: false, error: "setup-busy" }, 409);
+  // محدودیت نرخ: هر منبع و کل ورکر؛ خرابی شمارنده یعنی بسته (fail-closed).
+  if (!(await rateLimit(env, "setup:" + (await ipHash(request)), 5, 600000, true)) ||
+      !(await rateLimit(env, "setup:global", 30, 3600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const parsed = await readJsonBody(request, 4096);
+  if (!parsed.ok) return json({ ok: false, error: "bad-body" }, parsed.status);
+  const token = typeof parsed.body.token === "string" ? parsed.body.token.trim() : "";
+  if (!SETUP_TOKEN_RE.test(token)) return json({ ok: false, error: "bad-token-format" }, 400);
+  // نام ورکر: روی workers.dev برچسب اول هاست همان نام اسکریپت است و باید
+  // با ورودی یکی باشد تا secret روی ورکر دیگری ننشیند؛ دامنه‌ی شخصی ورودی می‌خواهد.
+  const hostLabel = url.hostname.endsWith(".workers.dev")
+    ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
+  const name = typeof parsed.body.name === "string" && parsed.body.name.trim()
+    ? parsed.body.name.trim() : hostLabel;
+  if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
+  if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
+  const wantAccount = typeof parsed.body.accountId === "string"
+    ? parsed.body.accountId.trim() : "";
+  if (wantAccount && !SETUP_ACCOUNT_RE.test(wantAccount)) {
+    return json({ ok: false, error: "bad-account" }, 400);
+  }
+
+  setupInFlight = true;
+  let sfuId = "", turnId = "";
+  const cleanup = async () => {
+    // شکست وسط کار: هرچه ساخته شده پاک می‌شود تا چیزی یتیم نماند.
+    if (turnId) await cfApi(token, "DELETE",
+      "/accounts/" + accountId + "/calls/turn_keys/" + turnId);
+    if (sfuId) await cfApi(token, "DELETE",
+      "/accounts/" + accountId + "/calls/apps/" + sfuId);
+  };
+  let accountId = "";
+  try {
+    const accounts = await cfApi(token, "GET", "/accounts?per_page=50");
+    if (!accounts.ok && !wantAccount) {
+      return json({ ok: false, error: "token-rejected" }, 401);
+    }
+    const list = (accounts.data.result || [])
+      .map((a) => a && a.id).filter((id) => SETUP_ACCOUNT_RE.test(id || ""));
+    if (wantAccount) {
+      // توکن حسابی ممکن است فهرست حساب ندهد؛ بررسی اسکریپت پایین‌تر
+      // خودش ثابت می‌کند توکن به همان حساب و ورکر دسترسی دارد.
+      if (list.length && !list.includes(wantAccount)) {
+        return json({ ok: false, error: "account-not-in-token" }, 400);
+      }
+      accountId = wantAccount;
+    } else if (list.length === 1) {
+      accountId = list[0];
+    } else if (list.length === 0) {
+      return json({ ok: false, error: "no-account" }, 400);
+    } else {
+      return json({ ok: false, error: "multiple-accounts" }, 400);
+    }
+    // پیش از ساختن هرچیز: این اسکریپت باید در همان حساب وجود داشته باشد.
+    // GET اسکریپت متن کد را برمی‌گرداند نه JSON؛ فقط وضعیت مهم است.
+    const script = await cfApi(token, "GET",
+      "/accounts/" + accountId + "/workers/scripts/" + name);
+    if (script.status !== 200) {
+      return json({ ok: false, error: "script-not-found" }, 400);
+    }
+
+    const sfu = await cfApi(token, "POST",
+      "/accounts/" + accountId + "/calls/apps", { name });
+    sfuId = pickField(sfu.data && sfu.data.result, ["uid", "id", "appId", "keyId"]);
+    const sfuSecret = pickField(sfu.data && sfu.data.result,
+      ["secret", "appSecret", "token", "key"]);
+    if (!sfu.ok || !sfuId || !sfuSecret) {
+      await cleanup();
+      return json({ ok: false, error: "sfu-create-failed" }, 502);
+    }
+    // TURN اختیاری است؛ شکستش نصب را متوقف نمی‌کند (فقط STUN می‌ماند).
+    const turn = await cfApi(token, "POST",
+      "/accounts/" + accountId + "/calls/turn_keys", { name });
+    turnId = pickField(turn.data && turn.data.result, ["keyId", "uid", "id", "appId"]);
+    const turnSecret = pickField(turn.data && turn.data.result,
+      ["secret", "token", "key", "appSecret"]);
+    const secrets = [];
+    if (turnId && turnSecret) {
+      secrets.push(["TURN_KEY_ID", turnId], ["TURN_KEY_SECRET", turnSecret]);
+    } else { turnId = turnId || ""; }
+    // SFU آخر گذاشته می‌شود: لحظه‌ی قفل‌شدن راه‌اندازی همان آخرین قدم است.
+    secrets.push(["SFU_APP_ID", sfuId], ["SFU_APP_SECRET", sfuSecret]);
+    for (const [secretName, secretText] of secrets) {
+      const put = await cfApi(token, "PUT",
+        "/accounts/" + accountId + "/workers/scripts/" + name + "/secrets",
+        { name: secretName, text: secretText, type: "secret_text" });
+      if (!put.ok) {
+        await cleanup();
+        return json({ ok: false, error: "secret-set-failed" }, 502);
+      }
+    }
+    return json({ ok: true, turn: !!(turnId && turnSecret) });
+  } finally {
+    setupInFlight = false;
+  }
+}
+
+const SETUP_HEADERS = {
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+    "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; " +
+    "frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Cache-Control": "no-store",
+  "Content-Type": "text/html; charset=utf-8",
+};
+function setupPage(url) {
+  const hostLabel = url.hostname.endsWith(".workers.dev")
+    ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
+  return new Response(SETUP_PAGE.replace("__WORKER_NAME__", hostLabel),
+    { headers: SETUP_HEADERS });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // تا وقتی SFU تنظیم نشده، فقط راه‌اندازی (و فونت/لوگوی آن) پاسخ داده
+    // می‌شود؛ بعد از تنظیم، راه‌اندازی قفل است و خراس عادی کار می‌کند.
+    if (!isConfigured(env)) {
+      if (url.pathname === "/api/setup" && request.method === "POST") {
+        return handleSetup(request, env, url);
+      }
+      if (FONTS[url.pathname]) return fontResponse(FONTS[url.pathname]);
+      if (url.pathname === "/favicon.svg" || url.pathname === "/logo.svg") {
+        return new Response(LOGO_SVG, { headers: withSec({
+          "Content-Type": "image/svg+xml",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        }) });
+      }
+      if (request.method === "GET" &&
+          (url.pathname === "/" || url.pathname === "/index.html" ||
+           url.pathname === "/setup")) {
+        return setupPage(url);
+      }
+      return json({ ok: false, error: "setup-required" }, 503);
+    }
+    if (url.pathname === "/setup" || url.pathname === "/api/setup") {
+      return new Response("not found", { status: 404, headers: withSec() });
+    }
     if (url.pathname.startsWith("/ws/")) {
       if (!originOk(request, url)) {
         return new Response("bad origin", { status: 403, headers: withSec() });

@@ -1,7 +1,9 @@
 # Khras — Cloudflare Worker config.
 # This file is safe to commit: it contains no secrets and no personal data.
-# Secrets are set with `npx wrangler secret put` (or pasted on the
-# Deploy to Cloudflare setup page). See README "Setup".
+# No secrets are required to deploy: the Deploy to Cloudflare button brings
+# the Worker up bare, and until SFU secrets exist the Worker itself serves a
+# setup page that creates the SFU app + TURN key and sets its own secrets.
+# Manual route: `npx wrangler secret put`. See README "Setup".
 # The Telegram bot in bot/ is a separate Worker and is not deployed by this
 # config or by the Deploy to Cloudflare button.
 name = "khras"
@@ -16,10 +18,3 @@ class_name = "CallRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["CallRoom"]
-
-# Required secrets (the deploy button asks for these; TURN is optional and
-# only listed in .dev.vars.example):
-#   SFU_APP_ID      Cloudflare Realtime SFU app id
-#   SFU_APP_SECRET  Cloudflare Realtime SFU app secret
-[secrets]
-required = ["SFU_APP_ID", "SFU_APP_SECRET"]

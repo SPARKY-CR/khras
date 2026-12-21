@@ -1,13 +1,10 @@
-# Secrets for Khras. The Deploy to Cloudflare button reads this file and
-# asks you to paste each value on the setup page. For local/manual deploys,
-# set them with `npx wrangler secret put <NAME>` instead. Never commit real values.
+# Khras needs no secrets to deploy. The Deploy to Cloudflare button brings
+# the Worker up bare; open its URL and the built-in setup page creates the
+# SFU app + TURN key and sets the secrets itself (one least-privilege token,
+# pasted only into your own Worker, deleted afterwards).
 #
-# Where to get them: Cloudflare dashboard -> Realtime -> create an SFU app
-# (gives App ID + App Secret) and, optionally, a TURN key (gives Key ID +
-# API token). Or just run ./setup.sh and it creates everything for you.
-SFU_APP_ID=
-SFU_APP_SECRET=
-# Optional but recommended (fallback for restrictive networks):
-TURN_KEY_ID=
-TURN_KEY_SECRET=
+# Manual alternative: set these with `npx wrangler secret put <NAME>`
+# (values from dashboard -> Realtime; never commit real values):
+#   SFU_APP_ID, SFU_APP_SECRET        (required for calls)
+#   TURN_KEY_ID, TURN_KEY_SECRET      (optional, recommended)
 # The Telegram bot in bot/ is separate and not part of this deploy.

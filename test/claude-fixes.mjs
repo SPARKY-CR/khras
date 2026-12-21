@@ -11,7 +11,7 @@ function check(name, ok) {
 }
 const src = fs.readFileSync(new URL("../src/worker.js", import.meta.url), "utf8");
 const coreText = await (await worker.fetch(
-  new Request("https://x/e2ee-core.js"), { ROOMS: {} }, {})).text();
+  new Request("https://x/e2ee-core.js"), { ROOMS: {}, SFU_APP_ID: "test-app", SFU_APP_SECRET: "test-secret" }, {})).text();
 const core = new Function(coreText + "; return KhrasE2EE;")();
 const ROOM = "CLAUDEFIXROOM1";
 let usageAdds = [];

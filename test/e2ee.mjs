@@ -8,7 +8,7 @@ const worker = fs.readFileSync(new URL("../src/worker.js", import.meta.url), "ut
 // (مثل \n در payload امضا) فقط در خروجی سرو‌شده معلوم می‌شوند.
 const workerMod = (await import("../src/worker.js")).default;
 const coreRes = await workerMod.fetch(
-  new Request("https://x/e2ee-core.js"), { ROOMS: {} }, {});
+  new Request("https://x/e2ee-core.js"), { ROOMS: {}, SFU_APP_ID: "test-app", SFU_APP_SECRET: "test-secret" }, {});
 const coreText = await coreRes.text();
 const core = new Function(coreText + "; return KhrasE2EE;")();
 assert(core.joinSigPayload("R", "N", "P", "nonce", 1).includes("\n"),

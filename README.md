@@ -41,12 +41,7 @@ Worker و Durable Object روی پلن رایگان‌اند. SFU و TURN با �
 
 چهار راه، از راحت به فنی:
 
-**راه ۱ — دکمه‌ی یک‌کلیکی (راحت‌ترین):** دکمه‌ی «Deploy to Cloudflare» بالای همین صفحه را بزنید، وارد حساب رایگان Cloudflare خودتان شوید و تأیید کنید. فقط یک قدم دستی می‌ماند: صفحه‌ی راه‌اندازی از شما چهار مقدار می‌خواهد که باید از داشبورد Cloudflare بگیرید و همان‌جا بچسبانید:
-
-| مقدار | از کجا؟ |
-|---|---|
-| `SFU_APP_ID` و `SFU_APP_SECRET` | داشبورد Cloudflare ← بخش **Realtime** ← ساخت SFU app؛ شناسه و کلید محرمانه همان‌جا نشان داده می‌شود (کلید فقط یک بار دیده می‌شود) |
-| `TURN_KEY_ID` و `TURN_KEY_SECRET` (اختیاری ولی پیشنهادی) | همان بخش **Realtime** ← ساخت TURN key |
+**راه ۱ — دکمه‌ی یک‌کلیکی + راه‌اندازی داخل خود خراس (راحت‌ترین):** دکمه‌ی «Deploy to Cloudflare» بالای همین صفحه را بزنید، وارد حساب رایگان Cloudflare خودتان شوید و تأیید کنید؛ هیچ مقداری از شما خواسته نمی‌شود. بعد نشانی ورکرتان را باز کنید: تا وقتی مرکز تماس تنظیم نشده، خود خراس صفحه‌ی راه‌اندازی نشان می‌دهد. آنجا با [لینک آماده‌ی ساخت توکن](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup) یک توکن کم‌اجازه بسازید (اجازه‌ها از پیش انتخاب شده‌اند: Workers Scripts: Edit، Calls: Edit، Account Settings: Read؛ فقط همان یک حساب، کوتاه‌ترین انقضا) و توکن را فقط در همان صفحه، روی ورکر خودتان بچسبانید. خراس خودش اپ SFU و کلید TURN را می‌سازد و secretهای خودش را می‌گذارد؛ بعد از آن صفحه‌ی راه‌اندازی برای همیشه قفل می‌شود. توکن فقط در حافظه‌ی همان یک درخواست می‌ماند — ذخیره و لاگ نمی‌شود — و بعد از تمام‌شدن نصب باید در داشبورد حذفش کنید (برای کار کردن خراس لازم نیست). توکن را هرگز در هیچ صفحه‌ی دیگری نچسبانید.
 
 توجه: دکمه‌ی دیپلوی فقط خود خراس را راه می‌اندازد؛ ربات تلگرام جزو آن نیست و جداگانه از پوشه‌ی `bot/` دیپلوی می‌شود (راهنما در `bot/README.md`).
 
@@ -93,6 +88,7 @@ node test/password.mjs   # امنیت رمز اتاق: PBKDF2 و سقف تلاش
 node test/audit.mjs      # رگرسیون ممیزی: ورود، تأیید، اخراج، محدودیت نرخ (آفلاین)
 ./setup.sh --self-test   # تست آفلاین اسکریپت نصب
 ./setup-phone.sh --self-test   # تست آفلاین نصب سبک گوشی
+node test/setup.mjs      # راه‌اندازی داخل ورکر با API جعلی؛ بدون شبکه
 node test/sfu.mjs https://<your-worker>.workers.dev            # زنده: صفحه، حضور، API و session واقعی SFU
 node test/host-settings.mjs https://<your-worker>.workers.dev  # زنده: قوانین میزبان و تنظیمات اتاق
 ```
@@ -177,12 +173,7 @@ The Worker and Durable Object run on the free plan. SFU and TURN share 1,000 GB/
 
 Four ways, easiest first:
 
-**Way 1 — one-click button (easiest):** click "Deploy to Cloudflare" at the top of this page, sign in to your free Cloudflare account, and confirm. One manual step remains: the setup page asks for four values you copy from the Cloudflare dashboard:
-
-| Value | Where from? |
-|---|---|
-| `SFU_APP_ID` and `SFU_APP_SECRET` | Cloudflare dashboard → **Realtime** → create an SFU app; the ID and secret are shown there (the secret only once) |
-| `TURN_KEY_ID` and `TURN_KEY_SECRET` (optional, recommended) | Same **Realtime** section → create a TURN key |
+**Way 1 — one-click button + in-worker setup (easiest):** click "Deploy to Cloudflare" at the top of this page, sign in to your free Cloudflare account, and confirm; nothing is asked of you. Then open your Worker URL: until the call center is configured, Khras itself serves a setup page. There, create a least-privilege token with the [ready-made token link](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup) (permissions pre-selected: Workers Scripts: Edit, Calls: Edit, Account Settings: Read; that one account only, shortest expiry) and paste the token only into that page, on your own Worker. Khras creates the SFU app and TURN key and sets its own secrets; after that the setup page locks forever. The token stays only in that one request's memory — never stored or logged — and you must delete it in the dashboard once setup finishes (Khras does not need it to run). Never paste the token into any other page.
 
 Note: the deploy button sets up Khras itself only; the Telegram bot is not part of it and is deployed separately from the `bot/` folder (see `bot/README.md`).
 
@@ -229,6 +220,7 @@ node test/password.mjs   # room-password security: PBKDF2 and attempt caps (live
 node test/audit.mjs      # audit regression: joins, approval, kicks, rate limits (offline)
 ./setup.sh --self-test   # offline setup-script tests
 ./setup-phone.sh --self-test   # offline phone-light setup tests
+node test/setup.mjs      # in-worker setup against a fake API; no network
 node test/sfu.mjs https://<your-worker>.workers.dev            # live: page, presence, API, real SFU session
 node test/host-settings.mjs https://<your-worker>.workers.dev  # live: host rules and room settings
 ```

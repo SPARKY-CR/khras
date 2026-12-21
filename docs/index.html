@@ -120,7 +120,7 @@ svg.icn{width:24px;height:24px;color:var(--amber);stroke:var(--amber);fill:none;
   <h2 data-i18n="hostH">خودت میزبانی کن</h2>
   <p class="sub" data-i18n="hostSub">چهار راه، از راحت به فنی. جزئیات کامل در README پروژه است.</p>
   <div class="host">
-    <div class="card"><span class="tag" data-i18n="tagEasy">راحت‌ترین</span><h3 data-i18n="host1h">دکمه‌ی یک‌کلیکی</h3><p data-i18n="host1p">وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ فقط چند مقدار از بخش Realtime داشبورد را می‌چسبانی.</p><a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/SPARKY-CR/khras">Deploy to Cloudflare</a></div>
+    <div class="card"><span class="tag" data-i18n="tagEasy">راحت‌ترین</span><h3 data-i18n="host1h">دکمه‌ی یک‌کلیکی</h3><p data-i18n="host1p">وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ هیچ مقداری خواسته نمی‌شود. بعد نشانی ورکرت را باز کن تا خود خراس با یک توکن کم‌اجازه همه‌چیز را بسازد.</p><a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/SPARKY-CR/khras">Deploy to Cloudflare</a></div>
     <div class="card"><span class="tag" data-i18n="tagAuto">خودکار</span><h3 data-i18n="host2h">نصب سبک گوشی</h3><p data-i18n="host2p">فقط ترموکس؛ هیچ‌چیز نصب نمی‌شود. یک دستور در ترموکس بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.</p><code>curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup-phone.sh -o setup-phone.sh && bash setup-phone.sh</code></div>
     <div class="card"><span class="tag" data-i18n="tagManual">دستی</span><h3 data-i18n="host3h">راه‌اندازی دستی</h3><p data-i18n="host3p">کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.</p><code># mktemp + chmod 600, read -rs each secret (see README)
 npx wrangler deploy --secrets-file "$f"</code></div>
@@ -137,7 +137,7 @@ npx wrangler deploy --secrets-file "$f"</code></div>
       <li dir="ltr" style="text-align:left">Account Settings: Read</li>
     </ul>
     <p data-i18n="setupTokenP">اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.</p>
-    <p class="warn" data-i18n="setupWarn"><b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکنت را هم هرگز در هیچ صفحه‌ی وبی نچسبان؛ صفحه‌ی عمومی نمی‌تواند مستقیم با API کلادفلر حرف بزند و هر صفحه‌ای که توکن بخواهد، آن را از سرور خودش رد می‌کند.</p>
+    <p class="warn" data-i18n="setupWarn"><b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکن را هرگز در صفحه‌ی عمومی نچسبان؛ تنها استثنا صفحه‌ی راه‌اندازی خود خراس روی ورکر خودت است که توکن را ذخیره و لاگ نمی‌کند و بعد از نصب قفل می‌شود.</p>
   </div>
 </div></section>
 
@@ -181,7 +181,7 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
  s3h:"گفت‌وگو کنید",s3p:"هرکس در لابی تصویر خودش را می‌بیند و با ورود، صدا و تصویرش از مرکز تماس کلادفلر برای بقیه پخش می‌شود.",
  hostH:"خودت میزبانی کن",hostSub:"چهار راه، از راحت به فنی. جزئیات کامل در README پروژه است.",
  tagEasy:"راحت‌ترین",tagAuto:"خودکار",tagManual:"دستی",
- host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ فقط چند مقدار از بخش Realtime داشبورد را می‌چسبانی.",
+ host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ هیچ مقداری خواسته نمی‌شود. بعد نشانی ورکرت را باز کن تا خود خراس با یک توکن کم‌اجازه همه‌چیز را بسازد.",
  host2h:"نصب سبک گوشی",host2p:"فقط ترموکس؛ هیچ‌چیز نصب نمی‌شود. یک دستور در ترموکس بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.",
  host3h:"راه‌اندازی دستی",host3p:"کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.",
   tagAuto2:"خودکار",setupH:"نصب سبک گوشی با ترموکس",
@@ -189,7 +189,7 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
   copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",
   setupTokenH:"<b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:",
   setupTokenP:"اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.",
-  setupWarn:"<b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکنت را هم هرگز در هیچ صفحه‌ی وبی نچسبان؛ صفحه‌ی عمومی نمی‌تواند مستقیم با API کلادفلر حرف بزند و هر صفحه‌ای که توکن بخواهد، آن را از سرور خودش رد می‌کند.",
+  setupWarn:"<b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکن را هرگز در صفحه‌ی عمومی نچسبان؛ تنها استثنا صفحه‌ی راه‌اندازی خود خراس روی ورکر خودت است که توکن را ذخیره و لاگ نمی‌کند و بعد از نصب قفل می‌شود.",
  privH:"امنیت و حریم خصوصی، صادقانه",privSub:"بدون اغراق؛ این‌ها دقیقاً همان چیزی است که خراس انجام می‌دهد و نمی‌دهد.",
  foot1:'خراس با الهام از <a href="https://github.com/meeting-rs/meeting.rs">meeting.rs</a> ساخته شده؛ پیاده‌سازی مستقلی است و کد آن را استفاده نمی‌کند.',
  footAi:"این پروژه صفر تا صد با هوش مصنوعی ساخته شده است.",
@@ -229,7 +229,7 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
  s3h:"Talk",s3p:"Everyone previews themselves in the lobby; on joining, Cloudflare's SFU distributes audio and video to the rest.",
  hostH:"Self-host it",hostSub:"Four ways, from easy to technical. Full details are in the project README.",
  tagEasy:"Easiest",tagAuto:"Automatic",tagManual:"Manual",
- host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; you only paste a few values from the Realtime dashboard.",
+ host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; nothing is asked. Then open your Worker URL and Khras itself builds everything with one least-privilege token.",
  host2h:"Phone-light setup",host2p:"Termux only; installs nothing. One command in Termux creates everything and prints your ready link.",
  host3h:"Manual setup",host3p:"Put keys only as secrets, never in code; then deploy with wrangler.",
   tagAuto2:"Automatic",setupH:"Phone-light Termux setup",
@@ -237,7 +237,7 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
   copyBtn:"Copy command",copiedBtn:"Copied ✓",
   setupTokenH:"<b>Token needed:</b> create a Cloudflare API token with least-privilege permissions only, scoped to that one account, with the shortest expiry allowed:",
   setupTokenP:"The script asks for the token with hidden input; never put it on a command line or in an environment variable. It stays on your device and goes directly to Cloudflare — never sent to us or stored anywhere.",
-  setupWarn:"<b>Delete the token in the Cloudflare dashboard once setup finishes.</b> Khras does not need it to run. And never paste your token into any web page: a public page cannot call the Cloudflare API directly, so any page asking for it would route it through its own server.",
+  setupWarn:"<b>Delete the token in the Cloudflare dashboard once setup finishes.</b> Khras does not need it to run. Never paste the token into a public page; the only exception is Khras's own setup page on your own Worker, which never stores or logs it and locks after setup.",
  privH:"Security & privacy, honestly",privSub:"No exaggeration — exactly what Khras does and does not do.",
  foot1:'Khras was inspired by <a href="https://github.com/meeting-rs/meeting.rs">meeting.rs</a>; it is an independent implementation and uses none of its code.',
  footAi:"This project was built from zero to finish entirely by AI.",
