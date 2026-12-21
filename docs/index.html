@@ -53,6 +53,12 @@ h2{font-size:clamp(26px,4vw,36px);margin:0 0 8px;text-align:center}
 .host{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
 .host .card{display:flex;flex-direction:column;gap:10px}
 .host .tag{align-self:flex-start;background:rgba(255,184,77,.15);color:var(--amber);border-radius:999px;padding:2px 12px;font-size:13px;font-weight:700}
+.setup{margin-top:16px;background:var(--panel);border:1px solid rgba(255,184,77,.45);border-radius:20px;padding:24px}
+.setup h3{margin:0 0 8px;font-size:20px}.setup p{color:var(--muted);margin:8px 0}.setup ul{margin:10px 0;padding-inline-start:22px;color:var(--muted)}.setup li{margin:6px 0}.setup b{color:var(--text)}
+.cmdrow{display:flex;gap:10px;align-items:stretch;margin:14px 0}.cmdrow code{flex:1;margin:0;display:flex;align-items:center}
+.copybtn{cursor:pointer;font:inherit;font-weight:800;border-radius:12px;border:1px solid var(--amber);background:rgba(255,184,77,.14);color:var(--amber);padding:0 18px;white-space:nowrap}
+.warn{border:1px solid rgba(255,120,120,.5);background:rgba(255,80,80,.08);border-radius:14px;padding:12px 16px}
+@media(max-width:560px){.cmdrow{flex-direction:column}.copybtn{padding:10px}}
 code{direction:ltr;unicode-bidi:embed;background:#000;border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:block;font-size:12.5px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#ffd9a0}
 .privacy{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:30px;max-width:820px;margin:0 auto}
 .privacy ul{margin:0;padding-inline-start:22px;color:var(--muted)}
@@ -120,6 +126,20 @@ cd khras &amp;&amp; ./setup.sh</code></div>
     <div class="card"><span class="tag" data-i18n="tagManual">دستی</span><h3 data-i18n="host3h">راه‌اندازی دستی</h3><p data-i18n="host3p">کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.</p><code># mktemp + chmod 600, read -rs each secret (see README)
 npx wrangler deploy --secrets-file "$f"</code></div>
   </div>
+  <div class="setup" id="autoSetup">
+    <span class="tag" data-i18n="tagAuto2" style="background:rgba(255,184,77,.15);color:var(--amber);border-radius:999px;padding:2px 12px;font-size:13px;font-weight:700">خودکار</span>
+    <h3 data-i18n="setupH">نصب خودکار با یک دستور</h3>
+    <p data-i18n="setupP">این دستور را در ترمینال بزن؛ اسکریپت خودش اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد. هیچ مقداری را دستی نمی‌چسبانی.</p>
+    <div class="cmdrow"><code id="setupCmd">git clone https://github.com/SPARKY-CR/khras &amp;&amp; cd khras &amp;&amp; ./setup.sh</code><button class="copybtn" id="copySetup" type="button" data-i18n="copyBtn">کپی دستور</button></div>
+    <p data-i18n="setupTokenH"><b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:</p>
+    <ul>
+      <li dir="ltr" style="text-align:left">Workers Scripts: Edit</li>
+      <li dir="ltr" style="text-align:left">Cloudflare Realtime: Edit</li>
+      <li dir="ltr" style="text-align:left">Account Settings: Read</li>
+    </ul>
+    <p data-i18n="setupTokenP">اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.</p>
+    <p class="warn" data-i18n="setupWarn"><b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکنت را هم هرگز در هیچ صفحه‌ی وبی نچسبان؛ صفحه‌ی عمومی نمی‌تواند مستقیم با API کلادفلر حرف بزند و هر صفحه‌ای که توکن بخواهد، آن را از سرور خودش رد می‌کند.</p>
+  </div>
 </div></section>
 
 <section><div class="wrap">
@@ -165,6 +185,12 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
  host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ فقط چند مقدار از بخش Realtime داشبورد را می‌چسبانی.",
  host2h:"اسکریپت نصب",host2p:"یک دستور؛ خودش اپ تماس و کلیدها را می‌سازد، دیپلوی می‌کند و لینک آماده را نشان می‌دهد.",
  host3h:"راه‌اندازی دستی",host3p:"کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.",
+  tagAuto2:"خودکار",setupH:"نصب خودکار با یک دستور",
+  setupP:"این دستور را در ترمینال بزن؛ اسکریپت خودش اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد. هیچ مقداری را دستی نمی‌چسبانی.",
+  copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",
+  setupTokenH:"<b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:",
+  setupTokenP:"اسکریپت توکن را با ورودی مخفی می‌خواهد؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.",
+  setupWarn:"<b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکنت را هم هرگز در هیچ صفحه‌ی وبی نچسبان؛ صفحه‌ی عمومی نمی‌تواند مستقیم با API کلادفلر حرف بزند و هر صفحه‌ای که توکن بخواهد، آن را از سرور خودش رد می‌کند.",
  privH:"امنیت و حریم خصوصی، صادقانه",privSub:"بدون اغراق؛ این‌ها دقیقاً همان چیزی است که خراس انجام می‌دهد و نمی‌دهد.",
  foot1:'خراس با الهام از <a href="https://github.com/meeting-rs/meeting.rs">meeting.rs</a> ساخته شده؛ پیاده‌سازی مستقلی است و کد آن را استفاده نمی‌کند.',
  footAi:"این پروژه صفر تا صد با هوش مصنوعی ساخته شده است.",
@@ -207,6 +233,12 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
  host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; you only paste a few values from the Realtime dashboard.",
  host2h:"Setup script",host2p:"One command; it creates the call app and keys, deploys, and prints your ready link.",
  host3h:"Manual setup",host3p:"Put keys only as secrets, never in code; then deploy with wrangler.",
+  tagAuto2:"Automatic",setupH:"Automatic setup with one command",
+  setupP:"Run this in a terminal; the script creates the call app and TURN key, deploys Khras, and prints your ready link. Nothing to paste by hand.",
+  copyBtn:"Copy command",copiedBtn:"Copied ✓",
+  setupTokenH:"<b>Token needed:</b> create a Cloudflare API token with least-privilege permissions only, scoped to that one account, with the shortest expiry allowed:",
+  setupTokenP:"The script asks for the token with hidden input; never put it on a command line or in an environment variable. It stays on your device and goes directly to Cloudflare — never sent to us or stored anywhere.",
+  setupWarn:"<b>Delete the token in the Cloudflare dashboard once setup finishes.</b> Khras does not need it to run. And never paste your token into any web page: a public page cannot call the Cloudflare API directly, so any page asking for it would route it through its own server.",
  privH:"Security & privacy, honestly",privSub:"No exaggeration — exactly what Khras does and does not do.",
  foot1:'Khras was inspired by <a href="https://github.com/meeting-rs/meeting.rs">meeting.rs</a>; it is an independent implementation and uses none of its code.',
  footAi:"This project was built from zero to finish entirely by AI.",
@@ -248,6 +280,13 @@ function apply(code){
 let cur="fa";
 try{cur=localStorage.getItem("khras-lang")||"fa"}catch(e){}
 apply(cur==="en"?"en":"fa");
+document.getElementById("copySetup").addEventListener("click",async()=>{
+  const btn=document.getElementById("copySetup");
+  try{await navigator.clipboard.writeText("git clone https://github.com/SPARKY-CR/khras && cd khras && ./setup.sh");
+    btn.textContent=T[document.documentElement.lang].copiedBtn;
+    setTimeout(()=>{btn.textContent=T[document.documentElement.lang].copyBtn},2000);
+  }catch(e){}
+});
 document.getElementById("langBtn").addEventListener("click",()=>{
   cur=(document.documentElement.lang==="fa")?"en":"fa"; apply(cur);
 });
