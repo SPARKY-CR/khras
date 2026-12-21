@@ -137,6 +137,7 @@ npx wrangler deploy --secrets-file "$f"</code></div>
       <li dir="ltr" style="text-align:left">Cloudflare Realtime: Edit</li>
       <li dir="ltr" style="text-align:left">Account Settings: Read</li>
     </ul>
+    <p><a class="btn primary" href="https://dash.cloudflare.com/?to=/:account/api-tokens&amp;permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&amp;name=Khras%20setup" target="_blank" rel="noopener" data-i18n="tokenBtn">ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)</a></p>
     <p data-i18n="setupTokenP">اسکریپت پیش از خواستن توکن، لینک آماده‌ی ساخت توکن با اجازه‌های ازپیش‌انتخاب‌شده را چاپ می‌کند و سعی می‌کند در مرورگر بازش کند؛ توکن با ورودی مخفی خواسته می‌شود؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.</p>
     <p class="warn" data-i18n="setupWarn"><b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکن را هرگز در صفحه‌ی عمومی نچسبان؛ تنها استثنا صفحه‌ی راه‌اندازی خود خراس روی ورکر خودت است که توکن را ذخیره و لاگ نمی‌کند و بعد از نصب قفل می‌شود.</p>
   </div>
@@ -189,6 +190,7 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
   setupP:"این دستور را در ترموکس، لینوکس، مک یا ویندوز (WSL یا Git Bash) بزن؛ هیچ‌چیز نصب نمی‌شود (فقط bash و curl). اسکریپت سورس را از گیت‌هاب می‌گیرد، اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد.",
   copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",copyFail:"دستی کپی کن ↑",
   setupTokenH:"<b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:",
+  tokenBtn:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
   setupTokenP:"اسکریپت پیش از خواستن توکن، لینک آماده‌ی ساخت توکن با اجازه‌های ازپیش‌انتخاب‌شده را چاپ می‌کند و سعی می‌کند در مرورگر بازش کند؛ توکن با ورودی مخفی خواسته می‌شود؛ آن را در خط فرمان یا متغیر محیطی نگذار. توکن فقط روی دستگاه خودت و مستقیم به کلادفلر می‌رود، به ما فرستاده یا جایی ذخیره نمی‌شود.",
   setupWarn:"<b>بعد از تمام شدن نصب، توکن را در داشبورد کلادفلر حذف کن.</b> برای کار کردن خراس لازم نیست. توکن را هرگز در صفحه‌ی عمومی نچسبان؛ تنها استثنا صفحه‌ی راه‌اندازی خود خراس روی ورکر خودت است که توکن را ذخیره و لاگ نمی‌کند و بعد از نصب قفل می‌شود.",
  privH:"امنیت و حریم خصوصی، صادقانه",privSub:"بدون اغراق؛ این‌ها دقیقاً همان چیزی است که خراس انجام می‌دهد و نمی‌دهد.",
@@ -237,6 +239,7 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
   setupP:"Run this in Termux, Linux, macOS, or Windows (WSL or Git Bash); it installs nothing (only bash and curl). The script downloads the source from GitHub, creates the call app and TURN key, deploys Khras, and prints your ready link.",
   copyBtn:"Copy command",copiedBtn:"Copied ✓",copyFail:"Copy it manually ↑",
   setupTokenH:"<b>Token needed:</b> create a Cloudflare API token with least-privilege permissions only, scoped to that one account, with the shortest expiry allowed:",
+  tokenBtn:"Create the token with these permissions (pre-selected)",
   setupTokenP:"Before asking, the script prints the ready-made token link with permissions pre-selected and tries to open it in your browser; the token is asked with hidden input; never put it on a command line or in an environment variable. It stays on your device and goes directly to Cloudflare — never sent to us or stored anywhere.",
   setupWarn:"<b>Delete the token in the Cloudflare dashboard once setup finishes.</b> Khras does not need it to run. Never paste the token into a public page; the only exception is Khras's own setup page on your own Worker, which never stores or logs it and locks after setup.",
  privH:"Security & privacy, honestly",privSub:"No exaggeration — exactly what Khras does and does not do.",
