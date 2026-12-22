@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122204; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122205; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -921,6 +921,30 @@ export class CallRoom {
       });
     }
 
+    if (url.pathname === "/lobby-delete-room" && request.method === "POST") {
+      const parsed = await readJsonBody(request, 8192);
+      if (!parsed.ok) return json({ ok: false }, parsed.status);
+      return this.withLock(async () => {
+        const body = parsed.body;
+        const hostIdentity = await this.ctx.storage.get("hostIdentity");
+        const present = this.peers().length > 0 || this.pendingList().length > 0;
+        if (present || hostIdentity) {
+          const pub = body.identityPub;
+          const key = pub && typeof pub.x === "string" && typeof pub.y === "string"
+            ? pub.x + "." + pub.y : null;
+          const ts = body.deleteTs;
+          const sigOk = !!(hostIdentity && key === hostIdentity &&
+            typeof body.room === "string" && ROOM_RE.test(body.room) &&
+            typeof body.deleteNonce === "string" && NONCE_RE.test(body.deleteNonce) &&
+            Number.isInteger(ts) && Math.abs(Date.now() - ts) <= JOIN_SIG_WINDOW_MS &&
+            await verifyIdentitySig(pub, body.deleteSig,
+              deleteRoomSigPayload(body.room, "lobby", body.deleteNonce, ts)));
+          if (!sigOk) return json({ ok: false, error: "not-host" }, 403);
+        }
+        await this.deleteRoomNow();
+        return json({ ok: true });
+      });
+    }
     if (url.pathname === "/owner-delete-room" && request.method === "POST") {
       return this.withLock(async () => { await this.deleteRoomNow(); return json({ ok: true }); });
     }
@@ -2620,7 +2644,7 @@ const MANIFEST = JSON.stringify({
 
 // سرویس‌ورکر فقط پوسته‌ی برنامه را کش می‌کند؛ هرگز رسانه یا API را نه.
 const SW_JS = `
-const CACHE = "khras-shell-v4";
+const CACHE = "khras-shell-v${KHRAS_VERSION}";
 const SHELL = ["/", "/app.js", "/app.css", "/boot.js", "/e2ee-core.js", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png",
   "/fonts/Vazirmatn-FD-Regular.woff2", "/fonts/Vazirmatn-FD-Bold.woff2"];
 self.addEventListener("install", (e) => {
@@ -2648,7 +2672,17 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (SHELL.includes(url.pathname)) {
-    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
+    const cacheFirst = url.pathname.startsWith("/fonts/") ||
+      url.pathname.startsWith("/icon-") || url.pathname === "/favicon.svg";
+    if (cacheFirst) {
+      e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
+    } else {
+      e.respondWith(fetch(e.request).then((res) => {
+        if (res.ok) { const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(url.pathname, copy)); }
+        return res;
+      }).catch(() => caches.match(url.pathname)));
+    }
   }
 });
 `;
@@ -3896,6 +3930,22 @@ export default {
         "Service-Worker-Allowed": "/",
       }) });
     }
+    if (url.pathname === "/api/room/delete" && request.method === "POST") {
+      if (!originOk(request, url)) return json({ ok: false, error: "bad-origin" }, 403);
+      const srcHash = await ipHash(request);
+      if (!(await rateLimit(env, "lobby-delete:" + srcHash, 10, 600000, true))) {
+        return json({ ok: false, error: "rate-limited" }, 429);
+      }
+      const parsed = await readJsonBody(request, 8192);
+      if (!parsed.ok || typeof parsed.body.room !== "string" ||
+          !ROOM_RE.test(parsed.body.room)) {
+        return json({ ok: false, error: "bad-room" }, 400);
+      }
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(parsed.body.room));
+      return stub.fetch("https://internal/lobby-delete-room", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.body) });
+    }
     if (url.pathname.startsWith("/api/")) return handleApi(request, env, url);
     if (url.pathname === "/" || url.pathname === "/index.html") {
       return new Response(PAGE, { headers: withSec({
@@ -4381,8 +4431,8 @@ const PAGE = `<!doctype html>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<script src="/boot.js"></script>
-<link rel="stylesheet" href="/app.css">
+<script src="/boot.js?v=${KHRAS_VERSION}"></script>
+<link rel="stylesheet" href="/app.css?v=${KHRAS_VERSION}">
 </head>
 <body>
 <header>
@@ -4405,7 +4455,7 @@ const PAGE = `<!doctype html>
       <button type="button" id="lobbyE2eeBtn" class="active" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="e2eeSetting">رمزنگاری سرتاسری</span><span class="st" id="lobbyE2eeState">روشن</span></button>
       <input id="name" data-i18n-ph="namePh" data-i18n-aria="namePh" aria-label="اسمت (اختیاری)" placeholder="اسمت (اختیاری)" maxlength="24" autocomplete="name" enterkeyhint="go">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
-      <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button><button type="button" id="newRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button></p>
+      <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button><button type="button" id="newRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button><button type="button" id="lobbyDeleteBtn"><span data-i18n="deleteRoomShort">حذف اتاق</span></button></p>
       <button type="button" id="codeToggle" aria-expanded="false" aria-controls="joinByCode"><span data-i18n="otherRoom">اتاق دیگه‌ای داری؟</span></button>
       <div id="joinByCode">
         <input id="codeInput" data-i18n-ph="codePh" data-i18n-aria="codePh" aria-label="کد اتاق یا لینک دعوت" aria-describedby="codeError" placeholder="کد اتاق یا لینک دعوت" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr">
@@ -4578,8 +4628,8 @@ const PAGE = `<!doctype html>
     </div>
   </div>
 </div>
-<script src="/e2ee-core.js"></script>
-<script src="/app.js"></script>
+<script src="/e2ee-core.js?v=${KHRAS_VERSION}"></script>
+<script src="/app.js?v=${KHRAS_VERSION}"></script>
 </body>
 </html>`;
 
@@ -4723,7 +4773,7 @@ var STRINGS = {
     deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.",
     deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
     roomDeleted: "میزبان اتاق رو حذف کرد؛ تماس برای همه تموم شد.",
-    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.",
+    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.", deleteRoomShort: "حذف اتاق", deleteDone: "اتاق حذف شد؛ همین کد حالا یه اتاق تازه و تمیزه.", deleteNotHost: "فقط میزبان یا سازنده‌ی اتاق می‌تونه حذفش کنه.",
   },
   en: {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
@@ -4857,7 +4907,7 @@ var STRINGS = {
     deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code can later start a fresh, clean room.",
     deleteCancel: "No, go back", deleteConfirm: "Yes, delete for everyone",
     roomDeleted: "The host deleted the room; the call ended for everyone.",
-    deleteBad: "Room deletion did not verify and was not done.",
+    deleteBad: "Room deletion did not verify and was not done.", deleteRoomShort: "Delete room", deleteDone: "Room deleted; this code now starts a fresh, clean room.", deleteNotHost: "Only the host or room creator can delete it.",
   }
 };
 var lang = "fa";
@@ -5056,8 +5106,19 @@ $("name").addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("joinBtn").click(); }
 });
 syncAvatar();
+(function () {
+  var bar = $("lobbyBar");
+  function measure() {
+    document.documentElement.style.setProperty("--lobby-bar-h",
+      Math.ceil(bar.getBoundingClientRect().height) + "px");
+  }
+  measure();
+  if (window.ResizeObserver) new ResizeObserver(measure).observe(bar);
+  window.addEventListener("resize", measure);
+  window.addEventListener("orientationchange", measure);
+})();
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(function () {});
+  navigator.serviceWorker.register("/sw.js?v=${KHRAS_VERSION}").catch(function () {});
 }
 var ws = null, myId = null, myToken = null, myName = "", myJoinedAt = 0;
 var localStream = null, localEmpty = null, localVideo = null, localTile = null;
@@ -7965,15 +8026,52 @@ function goNewRoom() {
 }
 $("newRoomBtn").onclick = goNewRoom;
 $("moreNewRoomBtn").onclick = goNewRoom;
+var lobbyDelete = false;
 $("deleteRoomBtn").onclick = function () {
   if (!isHost) return;
+  lobbyDelete = false;
   $("moreSheet").hidden = true;
+  $("deleteSheet").hidden = false;
+  $("deleteCancelBtn").focus();
+};
+$("lobbyDeleteBtn").onclick = function () {
+  lobbyDelete = true;
   $("deleteSheet").hidden = false;
   $("deleteCancelBtn").focus();
 };
 $("deleteBackdrop").onclick = function () { $("deleteSheet").hidden = true; };
 $("deleteCancelBtn").onclick = function () { $("deleteSheet").hidden = true; };
 $("deleteConfirmBtn").onclick = async function () {
+  if (lobbyDelete) {
+    $("deleteConfirmBtn").disabled = true;
+    try {
+      var body = { room: room };
+      try {
+        var idn = await prepareE2eeIdentity();
+        if (idn && idn.signingKey) {
+          var nonce = KhrasE2EE.b64uEncode(crypto.getRandomValues(new Uint8Array(16)));
+          var ts = Date.now();
+          body.identityPub = idn.identityPubJwk;
+          body.deleteNonce = nonce; body.deleteTs = ts;
+          body.deleteSig = await KhrasE2EE.signIdentity(idn.signingKey,
+            KhrasE2EE.deleteRoomSigPayload(room, "lobby", nonce, ts));
+        }
+      } catch (e) {}
+      var res = await fetch("/api/room/delete", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) });
+      var data = await res.json().catch(function () { return {}; });
+      $("deleteSheet").hidden = true;
+      if (res.ok && data.ok) setStatusKey("deleteDone");
+      else setStatusKey(data.error === "not-host" ? "deleteNotHost" : "deleteBad");
+    } catch (e) {
+      $("deleteSheet").hidden = true;
+      setStatusKey("deleteBad");
+    }
+    $("deleteConfirmBtn").disabled = false;
+    lobbyDelete = false;
+    return;
+  }
   if (!isHost || !ws || ws.readyState !== 1) return;
   $("deleteConfirmBtn").disabled = true;
   var out = { type: "delete-room" };
@@ -8048,10 +8146,10 @@ const APP_CSS = `
   /* دکمه‌ی چرخش کنار اسم و سمت راست آن است، در همه‌ی حالت‌ها */
   .tile.local .label .flipFab { position:static; flex:none; width:44px; height:44px; }
   .tile.local .label .flipFab svg { width:23px; height:23px; }
-  #previewEmpty { position:absolute; inset:0; display:flex; align-items:flex-start; justify-content:center;
-                  padding-top:16dvh;
+  #previewEmpty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+                  padding:76px 16px calc(var(--lobby-bar-h, 380px) + 28px);
                   background:radial-gradient(circle at 50% 26%, #141414, #000 72%); }
-  #previewEmpty span { width:84px; height:84px; border-radius:50%; border:3px solid var(--amber);
+  #previewEmpty span { width:clamp(64px, 18vw, 84px); height:clamp(64px, 18vw, 84px); flex:none; border-radius:50%; border:3px solid var(--amber);
              background:rgba(255,184,77,.08); display:flex; align-items:center; justify-content:center;
              font-size:36px; font-weight:800; color:var(--amber); }
   #lobbyBar { position:absolute; z-index:5; inset-inline:0;
@@ -8078,11 +8176,14 @@ const APP_CSS = `
   #lobbyBar input { padding:12px 16px; }
   #lobbyBar button.primary { padding:13px; }
   #joinBox #roomHint { text-align:center; margin:0;
-             display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
-  #lobbySettingsBtn, #newRoomBtn { display:inline-flex; align-items:center; gap:7px;
+             display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #roomHint .chip { grid-column:1 / -1; justify-content:center; }
+  #lobbyDeleteBtn { grid-column:1 / -1; justify-content:center; min-height:40px; padding:6px 16px; }
+  #lobbySettingsBtn, #newRoomBtn, #lobbyDeleteBtn { display:inline-flex; align-items:center; gap:7px;
              background:rgba(10,10,10,.78); border:1px solid rgba(255,255,255,.16);
              border-radius:999px; padding:8px 16px; color:var(--mist);
              font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; min-height:44px; }
+  #lobbyDeleteBtn { color:#ff8a7a; border-color:rgba(255,138,122,.55); }
   #typePrivate, #typePublic { display:inline-flex; align-items:center; gap:6px; }
   #typePrivate svg, #typePublic svg { width:15px; height:15px; flex:none; }
   #roomHint .chip { display:inline-flex; align-items:center; gap:8px; background:rgba(10,10,10,.78);
@@ -8418,6 +8519,10 @@ const APP_CSS = `
   #roomTypeRow .ctl { flex-wrap:wrap; justify-content:flex-end; }
   button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
              outline:2.5px solid var(--amber); outline-offset:2px; }
+  @media (min-width:700px) {
+    #lobbyBar { width:min(520px, calc(100vw - 40px)); }
+    #previewEmpty span { width:110px; height:110px; font-size:44px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration:.01ms !important;
              animation-iteration-count:1 !important; transition-duration:.01ms !important; }

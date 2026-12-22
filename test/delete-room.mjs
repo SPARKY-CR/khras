@@ -166,5 +166,51 @@ check("UI delete/new-room/confirm present fa+en",
   src.includes("اتاق تازه بساز") && src.includes("Create a new room") &&
   src.includes('$("deleteRoomBtn").hidden = !isHost'));
 
+// حذف از لابی: اتاق تازه‌ی خالی بی‌میزبان پاک می‌شود؛ اتاق میزبان‌دار
+// فقط با امضای هویت میزبان، و بیگانه رد می‌شود.
+{
+  const lobbyDelete = async (h, body) => {
+    const res = await h.room.fetch(new Request(
+      "https://internal/lobby-delete-room", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) }));
+    return { status: res.status, data: await res.json() };
+  };
+  const h1 = makeRoom();
+  h1.store.set("chat", [{ text: "x" }]);
+  const r1 = await lobbyDelete(h1, { room: "DELETEROOM1" });
+  check("lobby delete fresh empty room", r1.data.ok === true && !h1.store.has("chat"));
+
+  const h2 = makeRoom();
+  const hostIdn = await makeIdentity(), stranger = await makeIdentity();
+  const host = addSocket(h2);
+  await signedJoin(h2, host, hostIdn, "میزبان", { e2ee: true, publicRoom: true });
+  const r2 = await lobbyDelete(h2, { room: "DELETEROOM1" });
+  check("lobby delete occupied unsigned rejected",
+    r2.status === 403 && h2.room.peers().length === 1 && !host.closed);
+  const signLobby = async (idn) => {
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const ts = Date.now();
+    const sig = b64u(new Uint8Array(await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" }, idn.signKey,
+      new TextEncoder().encode(
+        "khras-delete-room-v1\nDELETEROOM1\nlobby\n" + nonce + "\n" + ts))));
+    return { room: "DELETEROOM1", identityPub: idn.identityPub,
+      deleteNonce: nonce, deleteTs: ts, deleteSig: sig };
+  };
+  const r3 = await lobbyDelete(h2, await signLobby(stranger));
+  check("lobby delete stranger identity rejected",
+    r3.status === 403 && h2.room.peers().length === 1 && !host.closed);
+  const r4 = await lobbyDelete(h2, await signLobby(hostIdn));
+  check("lobby delete by host identity ends room",
+    r4.data.ok === true && host.closed === 4006 && h2.room.peers().length === 0);
+}
+check("UI lobby delete + cache-busting present",
+  src.includes('id="lobbyDeleteBtn"') && src.includes("حذف اتاق") &&
+  src.includes("Delete room") && src.includes("/api/room/delete") &&
+  src.includes("khras-shell-v${KHRAS_VERSION}") &&
+  src.includes("/app.css?v=${KHRAS_VERSION}") &&
+  src.includes("--lobby-bar-h"));
+
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

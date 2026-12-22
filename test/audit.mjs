@@ -563,8 +563,8 @@ check("client stores resume token per room with expiry in localStorage",
     appJs.includes("[\\u0000-\\u001f"));
   check("CSP has no unsafe-inline and page loads external app/css",
     !res.headers.get("content-security-policy").includes("unsafe-inline") &&
-    page.includes('<script src="/app.js"></script>') &&
-    page.includes('<link rel="stylesheet" href="/app.css">'));
+    page.includes('<script src="/app.js?v=') &&
+    page.includes('<link rel="stylesheet" href="/app.css?v='));
 }
 
 
