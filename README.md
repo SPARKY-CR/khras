@@ -31,7 +31,7 @@
 | Cloudflare Realtime SFU | مرکز تماس؛ هر گوشی صدا و تصویرش را یک بار می‌فرستد و SFU برای بقیه پخش می‌کند |
 | Cloudflare Realtime TURN | راه پشتیبان برای شبکه‌هایی که اتصال مستقیم را نمی‌گذارند؛ اعتبار کوتاه‌عمر از طرف Worker صادر می‌شود |
 
-ورود با لینک یا کد اتاق است؛ کد ساخته‌شده ۱۲ حرف تصادفی و حدس‌نزدنی است. در اتاق عمومی کد مثل دعوت‌نامه است (هرکس آن را داشته باشد مستقیم وارد می‌شود)؛ اتاق خصوصی تأیید میزبان می‌خواهد و رمز اتاق هم می‌تواند رویش باشد. هر نفر بعد از ورود یک توکن کوتاه‌عمر می‌گیرد و فراخوانی‌های API فقط با همان توکن پذیرفته می‌شوند.
+ورود با لینک یا کد اتاق است؛ کد ساخته‌شده ۱۲ حرف تصادفی و حدس‌نزدنی است. در اتاق عمومی کد مثل دعوت‌نامه است (هرکس آن را داشته باشد مستقیم وارد می‌شود)؛ اتاق خصوصی تأیید میزبان می‌خواهد و رمز اتاق هم می‌تواند رویش باشد. هر نفر بعد از ورود یک توکن کوتاه‌عمر می‌گیرد و فراخوانی‌های API فقط با همان توکن پذیرفته می‌شوند. مهمان با همان لینک دعوت وارد می‌شود و به پنل مالک نیازی ندارد؛ تنظیمات اتاق، حذف اتاق، آپدیت و پنل مالک در لابی مهمان دیده نمی‌شوند. در اتاق خصوصی، صف تأیید میزبان با ورود و هم‌گام‌سازی دوره‌ای دوباره فرستاده می‌شود تا کارت تأیید بعد از قطعی/بازگشت میزبان گم نشود.
 
 ### رایگان ماندن
 
@@ -171,7 +171,7 @@ Call services already exist, but in some places they are filtered and need a VPN
 | Cloudflare Realtime SFU | The call center; each phone sends its audio/video once and the SFU distributes it to everyone else |
 | Cloudflare Realtime TURN | Fallback for networks that block direct connections; short-lived credentials are issued by the Worker |
 
-Entry is by room link or room code; generated codes are 12 random, hard-to-guess characters. In a public room the code is an invite (anyone holding it joins directly); a private room needs host approval and can also have a room password. After joining, each person gets a short-lived token, and API calls are accepted only with that token.
+Entry is by room link or room code; generated codes are 12 random, hard-to-guess characters. In a public room the code is an invite (anyone holding it joins directly); a private room needs host approval and can also have a room password. After joining, each person gets a short-lived token, and API calls are accepted only with that token. Guests join with the invite link alone and never need the owner panel; room settings, room deletion, update and the owner panel are hidden in the guest lobby. In a private room the host approval queue is resent on host join and every periodic sync, so the approval card is not lost after a disconnect or host return.
 
 ### Staying free
 
@@ -256,7 +256,7 @@ The live tests check the page, two clients joining a room, API authentication, I
 | Audio only (data saver) | Video is neither sent nor received |
 | Camera flip | Front/back without dropping the call |
 | Auto-reconnect | Network drops rejoin the same room |
-| Host controls | The first person to enter the room is host: pre-join settings (lock, max participants, chat), lock, remove, hand over host, and end/delete the room for everyone (with confirmation; settings, password, chat and bans are wiped and the code can start a fresh room); a New room button mints a fresh code from the lobby or More menu; non-hosts never see the controls, and if the host leaves without handing over, the longest-present member becomes host |
+| Host controls | The first person to enter the room is host: pre-join settings (lock, max participants, chat), lock, remove, hand over host, and end/delete the room for everyone (with confirmation; settings, password, chat and bans are wiped and the deleted room code stays permanently closed and cannot recreate a room); a New room button mints a fresh code from the lobby or More menu; non-hosts never see the controls, and if the host leaves without handing over, the longest-present member becomes host |
 | PWA | Installable; only the app shell is cached, never media or API |
 | End-to-end encryption (on by default) | Prominent toggle in the lobby; the host can also switch it mid-call from the room badge; private room with host approval or public room with direct join; keys stay on phones and rotate on every join/leave; optional room password |
 | Join by code & layouts | Join by link, room code, or QR; layouts for 1–8 people (floating self-view, grid, and spotlight for screen sharing) |
