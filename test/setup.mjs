@@ -69,7 +69,7 @@ function setupReq(body, headers = {}) {
     html.includes("راه‌اندازی") && html.includes("Vazirmatn") &&
     html.includes('value="khras-test"'));
   check("setup page has en + token warning",
-    html.includes("One step to your own") && html.includes("حذف کن"));
+    html.includes("One step to your own") && html.includes("ذخیره می‌شود"));
   const api = await worker.fetch(
     new Request("https://khras-test.sub.workers.dev/api/ice", { method: "POST" }), env);
   check("unconfigured api is 503 setup-required", api.status === 503);
@@ -118,9 +118,9 @@ function setupReq(body, headers = {}) {
   check("setup succeeds", r.status === 200 && data.ok === true && data.turn === true);
   const secretNames = calls.filter((c) => c.path.endsWith("/secrets"))
     .map((c) => c.body.name);
-  check("secrets set TURN first, SFU last",
+  check("secrets set TURN first, token stored, SFU last",
     JSON.stringify(secretNames) ===
-    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "SFU_APP_ID", "SFU_APP_SECRET"]));
+    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "CF_API_TOKEN", "CF_ACCOUNT_ID", "SFU_APP_ID", "SFU_APP_SECRET"]));
   check("owner key shown once at setup", typeof data.ownerKey === "string" && data.ownerKey.startsWith("khras-owner-"));
   check("all CF calls carry the pasted token only",
     calls.every((c) => c.auth === "Bearer " + TOKEN));

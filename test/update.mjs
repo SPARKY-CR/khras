@@ -20,6 +20,7 @@ function mock(latestVersion,opts={}){calls=[];globalThis.fetch=async(url,o={})=>
  const ok=r=>Response.json({success:true,result:r});
  if(u.pathname.endsWith("/accounts"))return ok([{id:ACC}]);
  if(u.pathname.endsWith("/secrets")&&o.method==="PUT")return ok({name:"x"});
+ if(/\/secrets\/[A-Z_]+$/.test(u.pathname)&&o.method==="DELETE")return ok({});
  if(/\/workers\/scripts\/[^/]+$/.test(u.pathname)&&(o.method||"GET")==="GET")return ok({id:"khras-test"});
  if(/\/workers\/scripts\/[^/]+$/.test(u.pathname)&&o.method==="PUT")
    return opts.putFail?Response.json({success:false},{status:403}):ok({id:"khras-test"});
@@ -47,7 +48,9 @@ const req=(body,headers={})=>new Request("https://khras-test.sub.workers.dev/api
 // هم‌نسخه: دیپلوی نمی‌شود
 {const cur=Number(/const KHRAS_VERSION = (\d+);/.exec(src)[1]);mock(cur);
  const r=await worker.fetch(req({token:TOKEN,name:"khras-test"}),env);const d=await r.json();
- check("up-to-date first time sets owner key, no script deploy",d.ok&&d.upToDate&&d.ownerKey&&d.ownerKey.startsWith("khras-owner-")&&!calls.some(c=>c.method==="PUT"&&c.path.endsWith("/khras-test")));}
+ check("up-to-date first time sets owner key, no script deploy",d.ok&&d.upToDate&&d.ownerKey&&d.ownerKey.startsWith("khras-owner-")&&!calls.some(c=>c.method==="PUT"&&c.path.endsWith("/khras-test")));
+ const stored=calls.filter(c=>c.path.endsWith("/secrets")).map(c=>JSON.parse(c.body).name);
+ check("existing install first update stores token+account",stored.includes("CF_API_TOKEN")&&stored.includes("CF_ACCOUNT_ID")&&d.storedToken);}
 // مبدأ غلط و نام ناهماهنگ
 {mock(9999999999);const r=await worker.fetch(req({token:TOKEN,name:"khras-test"},{Origin:"https://evil.example"}),env);
  check("bad origin rejected",r.status===403);}
@@ -65,6 +68,27 @@ const req=(body,headers={})=>new Request("https://khras-test.sub.workers.dev/api
  check("wrong owner key rejected",r.status===403&&!calls.some(c=>c.method==="PUT"));
  mock(9999999999);r=await worker.fetch(req({token:TOKEN,name:"khras-test",ownerKey:key}),env2);
  const d=await r.json();check("right owner key updates",d.ok&&!d.ownerKey);}
+// توکن ذخیره‌شده: فقط کلید مالک
+{const crypto2=await import("node:crypto");
+ const key="khras-owner-"+"B".repeat(32);
+ const hash=crypto2.createHash("sha256").update("khras-owner-key:"+key).digest("hex");
+ const env3=Object.assign({},env,{OWNER_KEY_HASH:hash,CF_API_TOKEN:TOKEN,CF_ACCOUNT_ID:ACC});
+ mock(9999999999);let r=await worker.fetch(req({name:"khras-test",ownerKey:key}),env3);
+ let d=await r.json();check("stored token updates with owner key only",d.ok&&calls.some(c=>c.method==="PUT"&&c.path.endsWith("/khras-test"))&&calls.filter(c=>c.auth.includes(TOKEN)).every(c=>c.host==="api.cloudflare.com"));
+ mock(9999999999);r=await worker.fetch(req({name:"khras-test",ownerKey:"khras-owner-wrongwrongwrong"}),env3);
+ check("stored token + wrong owner key rejected, no deploy",r.status===403&&!calls.some(c=>c.method==="PUT"));
+ mock(9999999999);r=await worker.fetch(req({name:"khras-test"}),env3);
+ check("stored token + no owner key rejected",r.status===403&&!calls.some(c=>c.method==="PUT"));
+ // حذف توکن ذخیره‌شده
+ const revoke=(body)=>new Request("https://khras-test.sub.workers.dev/api/update/revoke",{method:"POST",
+  headers:{"Content-Type":"application/json",Origin:"https://khras-test.sub.workers.dev","CF-Connecting-IP":"1.2.3.4"},
+  body:JSON.stringify(body)});
+ mock(9999999999);r=await worker.fetch(revoke({name:"khras-test",ownerKey:"khras-owner-wrongwrongwrong"}),env3);
+ check("revoke wrong owner key rejected",r.status===403&&!calls.some(c=>c.method==="DELETE"));
+ mock(9999999999);r=await worker.fetch(revoke({name:"khras-test",ownerKey:key}),env3);
+ d=await r.json();const dels=calls.filter(c=>c.method==="DELETE").map(c=>c.path);
+ check("revoke deletes stored token+account secrets",d.ok&&dels.some(x=>x.endsWith("/secrets/CF_API_TOKEN"))&&dels.some(x=>x.endsWith("/secrets/CF_ACCOUNT_ID")));
+ check("update page has revoke button fa/en",src.includes('id="revoke"')&&src.includes("حذف توکن ذخیره‌شده")&&src.includes("Delete stored token"));}
 globalThis.fetch=realFetch;
 console.log(`update: ${passed}/${passed+failed}`);
 if(failed)process.exit(1);

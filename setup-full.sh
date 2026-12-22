@@ -14,9 +14,9 @@
 #   - Workers Scripts: Edit
 #   - Cloudflare Realtime: Edit   (shown as "Calls Write" in some UIs)
 #   - Account Settings: Read
-# Scope the token to the single account you deploy to, give it the shortest
-# expiry the dashboard allows (a day is plenty), and DELETE the token in the
-# dashboard as soon as setup finishes — it is not needed to run Khras.
+# Scope the token to the single account you deploy to. It is stored as a
+# secret on your own Worker so updates need only the owner key printed at
+# the end; delete it any time from the Worker's /update page.
 # Then run:  ./setup-full.sh     (paste the token when asked — input is hidden;
 # never put the token in an environment variable or on a command line, where
 # other processes and shell history can see it)
@@ -51,7 +51,7 @@ token_template_help() {
   echo "Create the Cloudflare API token here (permissions pre-selected:"
   echo "Workers Scripts: Edit + Calls: Edit + Account Settings: Read):"
   echo "$TOKEN_TEMPLATE_URL"
-  echo "Scope it to this one account only, shortest expiry allowed."
+  echo "Scope it to this one account only. It is stored on your Worker for updates; delete it any time from /update."
   echo "Delete it after setup; Khras does not need it to run."
 }
 
@@ -269,7 +269,7 @@ if [ "$MODE" = "self-test" ]; then
   if grep -qE 'args\+?=\([^)]*Authorization' "$0"; then
     echo "FAIL token header found in curl argv construction"; exit 1
   fi
-  if grep -q 'CF_API_TOKEN[=]' "$0"; then
+  if grep 'CF_API_TOKEN[=]' "$0" | grep -vq "printf 'CF_API_TOKEN="; then
     echo "FAIL header still suggests token in env"; exit 1
   fi
   echo '<title>خراس — اتاق تماس گروهی</title>' | page_has_khras_marker || {
@@ -404,9 +404,9 @@ cleanup() {
       fi
     fi
   fi
-  if [ -n "$TOKEN" ]; then
-    echo "Reminder: delete the setup API token in the Cloudflare dashboard" >&2
-    echo "(My Profile -> API Tokens). Khras does not need it to run." >&2
+  if [ -n "$TOKEN" ] && [ "${DEPLOYED:-0}" != 1 ]; then
+    echo "Reminder: setup did not finish; delete the API token in the" >&2
+    echo "Cloudflare dashboard (My Profile -> API Tokens)." >&2
   fi
   exit "$rc"
 }
@@ -676,6 +676,8 @@ for v in "$SFU_APP_ID" "$SFU_APP_SECRET" "$TURN_KEY_ID" "$TURN_KEY_SECRET"; do
     *$'\n'*|*$'\r'*) echo "Error: a secret contains a newline; refusing to write it." >&2; exit 1 ;;
   esac
 done
+OWNER_KEY=$(python3 -c 'import secrets;print("khras-owner-"+secrets.token_urlsafe(24))')
+OWNER_KEY_HASH=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(("khras-owner-key:"+sys.argv[1]).encode()).hexdigest())' "$OWNER_KEY")
 SECRETS_DIR=$(mktemp -d)
 chmod 700 "$SECRETS_DIR"
 {
@@ -685,6 +687,9 @@ chmod 700 "$SECRETS_DIR"
     printf 'TURN_KEY_ID=%s\n' "$(quote_env_value "$TURN_KEY_ID")"
   [ -n "$TURN_KEY_SECRET" ] && \
     printf 'TURN_KEY_SECRET=%s\n' "$(quote_env_value "$TURN_KEY_SECRET")"
+  printf 'OWNER_KEY_HASH=%s\n' "$(quote_env_value "$OWNER_KEY_HASH")"
+  printf 'CF_API_TOKEN=%s\n' "$(quote_env_value "$TOKEN")"
+  printf 'CF_ACCOUNT_ID=%s\n' "$(quote_env_value "$ACCOUNT_ID")"
 } > "$SECRETS_DIR/secrets.env"
 chmod 600 "$SECRETS_DIR/secrets.env"
 # The token enters an environment only here, for wrangler itself, from the
@@ -695,6 +700,9 @@ CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" \
     --secrets-file "$SECRETS_DIR/secrets.env"
 DEPLOYED=1
 echo "   Deployed, secrets set with the deploy."
+echo "Owner key (shown only once; keep it, needed for updates): $OWNER_KEY"
+echo "The setup token is stored on your Worker for updates; delete it"
+echo "any time from the Worker's /update page."
 
 echo "6/6 Verifying the workers.dev route…"
 # Make sure the workers.dev route is on (first deploy can otherwise 404

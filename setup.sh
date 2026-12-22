@@ -22,12 +22,13 @@
 #
 # Token (the script prints and tries to open a ready-made token
 # link with these permissions pre-selected before asking for it),
-# least privilege, scoped to the single account, shortest expiry:
+# least privilege, scoped to the single account:
 #   - Workers Scripts: Edit
 #   - Cloudflare Realtime: Edit   (shown as "Calls Write" in some UIs)
 #   - Account Settings: Read
-# DELETE the token in the dashboard as soon as setup finishes — Khras
-# does not need it to run.
+# The token is stored as a secret on your own Worker so updates need
+# only the owner key printed at the end; delete it any time from the
+# Worker's /update page or in the dashboard.
 #
 # One-line install (Termux / Linux / macOS / WSL / Git Bash):
 #   curl -fsSL https://raw.githubusercontent.com/SPARKY-CR/khras/main/setup.sh -o setup.sh && bash setup.sh
@@ -54,7 +55,7 @@ token_template_help() {
   echo "Create the Cloudflare API token here (permissions pre-selected:"
   echo "Workers Scripts: Edit + Calls: Edit + Account Settings: Read):"
   echo "$TOKEN_TEMPLATE_URL"
-  echo "Scope it to this one account only, shortest expiry allowed."
+  echo "Scope it to this one account only. It is stored on your Worker for updates; delete it any time from /update."
   echo "Delete it after setup; Khras does not need it to run."
 }
 
@@ -222,6 +223,11 @@ build_metadata() {
   if [ -n "${TURN_KEY_ID:-}" ] && [ -n "${TURN_KEY_SECRET:-}" ]; then
     printf ',{"type":"secret_text","name":"TURN_KEY_ID","text":"%s"}' "$(json_escape "$TURN_KEY_ID")"
     printf ',{"type":"secret_text","name":"TURN_KEY_SECRET","text":"%s"}' "$(json_escape "$TURN_KEY_SECRET")"
+  fi
+  if [ -n "${OWNER_KEY_HASH:-}" ]; then
+    printf ',{"type":"secret_text","name":"OWNER_KEY_HASH","text":"%s"}' "$OWNER_KEY_HASH"
+    printf ',{"type":"secret_text","name":"CF_API_TOKEN","text":"%s"}' "$(json_escape "$TOKEN")"
+    printf ',{"type":"secret_text","name":"CF_ACCOUNT_ID","text":"%s"}' "$(json_escape "$ACCOUNT_ID")"
   fi
   printf ']'
   if [ "$with_migration" = 1 ]; then
@@ -461,9 +467,9 @@ cleanup() {
     fi
   fi
   [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR"
-  if [ -n "$TOKEN" ]; then
-    echo "Reminder: delete the setup API token in the Cloudflare dashboard" >&2
-    echo "(My Profile -> API Tokens). Khras does not need it to run." >&2
+  if [ -n "$TOKEN" ] && [ "${DEPLOYED:-0}" != 1 ]; then
+    echo "Reminder: setup did not finish; delete the API token in the" >&2
+    echo "Cloudflare dashboard (My Profile -> API Tokens)." >&2
   fi
   exit "$rc"
 }
@@ -689,6 +695,24 @@ elif [ -z "$TURN_KEY_ID" ]; then
   TURN_KEY_ID=""; TURN_KEY_SECRET=""
 fi
 
+# Owner key: shown once; only its hash + the setup token (as secrets on
+# the owner's own Worker) are stored, so updates need only the owner key.
+OWNER_KEY="" OWNER_KEY_HASH=""
+if command -v base64 >/dev/null 2>&1 && [ -r /dev/urandom ]; then
+  _raw=$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+  if [ -n "$_raw" ]; then
+    if command -v sha256sum >/dev/null 2>&1; then
+      OWNER_KEY="khras-owner-$_raw"
+      OWNER_KEY_HASH=$(printf 'khras-owner-key:%s' "$OWNER_KEY" | sha256sum | cut -d' ' -f1)
+    elif command -v shasum >/dev/null 2>&1; then
+      OWNER_KEY="khras-owner-$_raw"
+      OWNER_KEY_HASH=$(printf 'khras-owner-key:%s' "$OWNER_KEY" | shasum -a 256 | cut -d' ' -f1)
+    elif command -v openssl >/dev/null 2>&1; then
+      OWNER_KEY="khras-owner-$_raw"
+      OWNER_KEY_HASH=$(printf 'khras-owner-key:%s' "$OWNER_KEY" | openssl dgst -sha256 | sed 's/.*= //')
+    fi
+  fi
+fi
 echo "6/7 Deploying the Worker with its secrets…"
 deploy_once() {
   local with_migration="$1" out
@@ -729,6 +753,11 @@ else
   fi
 fi
 echo "   Deployed, secrets set with the deploy."
+if [ -n "$OWNER_KEY" ]; then
+  echo "Owner key (shown only once; keep it, needed for updates): $OWNER_KEY"
+  echo "The setup token is stored on your Worker for updates; delete it"
+  echo "any time from the Worker's /update page."
+fi
 
 echo "7/7 Verifying the workers.dev route…"
 route_ok=1

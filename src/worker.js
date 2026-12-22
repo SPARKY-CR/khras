@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122201; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122202; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -2685,8 +2685,8 @@ a{color:#ffb84d}
 <li dir="ltr" style="text-align:left">Account Settings: Read</li>
 </ul>
 <p><a href="https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup" target="_blank" rel="noopener" data-t="dashLink">باز کردن صفحه‌ی توکن‌ها در داشبورد</a></p>
-<p class="warn" data-t="warn">این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن فقط در حافظه‌ی همین یک درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از تمام‌شدن نصب، توکن را در داشبورد حذف کن؛ برای کار کردن خراس لازم نیست.</p>
-<label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
+<p class="warn" data-t="warn">این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن به‌صورت secret روی همین ورکر خودت ذخیره می‌شود تا آپدیت بعدی فقط کلید مالک بخواهد؛ هر وقت خواستی در صفحه‌ی آپدیت حذفش کن.</p>
+<label for="token" data-t="tokenL">۲) توکن (فقط اگر ذخیره نشده؛ وگرنه خالی بگذار)</label>
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
 <label for="name" data-t="nameL">نام ورکر</label>
 <input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
@@ -2704,39 +2704,39 @@ var T={
 fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس — راه‌اندازی",brand:"خراس",
 h1:'یک قدم تا <span class="amber">خراس</span> خودت',
 lead:"ورکر تو بالا آمده؛ فقط مرکز تماس (SFU) و کلید TURN باید ساخته شوند. این صفحه خودش همه را می‌سازد و روی همین ورکر می‌گذارد؛ بعد از آن خراس آماده است و این صفحه برای همیشه بسته می‌شود.",
-tokenH:"<b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب و با کوتاه‌ترین تاریخ انقضا، با این سه اجازه:",
+tokenH:"<b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب، با این سه اجازه:",
 dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
-warn:"این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن فقط در حافظه‌ی همین یک درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از تمام‌شدن نصب، توکن را در داشبورد حذف کن؛ برای کار کردن خراس لازم نیست.",
+warn:"این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن به‌صورت secret روی همین ورکر خودت ذخیره می‌شود تا آپدیت بعدی فقط کلید مالک بخواهد و توکن تازه لازم نباشد؛ لاگ نمی‌شود و به هیچ‌کس داده نمی‌شود. هر وقت خواستی، در صفحه‌ی آپدیت دکمه‌ی «حذف توکن ذخیره‌شده» را بزن یا توکن را در داشبورد حذف کن. برای امنیت، انقضای توکن را بلند نگیر و کلید مالک را نگه دار.",
 tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",
 accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",go:"بساز و راه بینداز",
 alt:"راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.",
 working:"در حال ساختن… چند ثانیه طول می‌کشد.",
-done:"تمام شد! خراس آماده است. اول توکن را در داشبورد Cloudflare حذف کن، بعد با دکمه‌ی زیر خراس را باز کن.",
+done:"تمام شد! خراس آماده است و توکن برای آپدیت‌های بعدی روی ورکر خودت ذخیره شد. کلید مالک را نگه دار و با دکمه‌ی زیر خراس را باز کن.",
 errs:{"bad-token-format":"شکل توکن درست نیست؛ دوباره کپی کن.","token-rejected":"کلادفلر توکن را قبول نکرد؛ اجازه‌ها و حسابش را بررسی کن.",
 "multiple-accounts":"این توکن چند حساب دارد؛ شناسه‌ی حساب درست را وارد کن و توکن را دوباره بچسبان.","account-not-in-token":"این حساب جزو حساب‌های توکن نیست.",
 "script-not-found":"ورکری با این نام در آن حساب پیدا نشد؛ نام ورکر را بررسی کن.","name-mismatch":"نام ورکر با نشانی این صفحه یکی نیست.",
 "bad-name":"نام ورکر معتبر نیست.","sfu-create-failed":"ساختن مرکز تماس ناموفق بود؛ اجازه‌ی Cloudflare Realtime را بررسی کن.",
 "secret-set-failed":"گذاشتن کلیدها روی ورکر ناموفق بود؛ ساخته‌شده‌ها پاک شدند، دوباره تلاش کن.",
 "rate-limited":"تلاش زیاد شد؛ چند دقیقه صبر کن.","setup-busy":"یک نصب دیگر در حال انجام است؛ کمی صبر کن.","bad-origin":"درخواست از مبدأ درست نیامد؛ صفحه را از نشانی خود ورکر باز کن.","bad-account":"شناسه‌ی حساب معتبر نیست (۳۲ نویسه‌ی هگز).","no-account":"توکن هیچ حسابی نمی‌بیند؛ اجازه‌ها را بررسی کن.","cf-error":"کلادفلر پاسخ نامنتظره داد؛ کمی بعد دوباره تلاش کن.","secret-set-failed-cleanup":"گذاشتن کلیدها ناموفق بود و پاک‌کردن ساخته‌شده‌ها هم کامل نشد؛ در داشبورد Realtime بررسی و حذفشان کن."},
-accountPh:"اختیاری",openKhras:"باز کردن خراس (بعد از حذف توکن)",generic:"ناموفق بود؛ دوباره تلاش کن."},
+accountPh:"اختیاری",openKhras:"باز کردن خراس",generic:"ناموفق بود؛ دوباره تلاش کن."},
 en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — setup",brand:"Khras",
 h1:'One step to your own <span class="amber">Khras</span>',
 lead:"Your Worker is up; only the call center (SFU) and TURN key remain. This page creates them and puts them on this very Worker. After that Khras is ready and this page closes forever.",
-tokenH:"<b>1) Create a least-privilege token:</b> in the Cloudflare dashboard under API Tokens, make a new token scoped to this one account with the shortest expiry, with these three permissions:",
+tokenH:"<b>1) Create a least-privilege token:</b> in the Cloudflare dashboard under API Tokens, make a new token scoped to this one account with these three permissions:",
 dashLink:"Create the token with these permissions pre-selected",
-warn:"Paste this token only here, on your own Worker — nowhere else. It stays only in this one request's memory; it is never stored or logged. Delete the token in the dashboard after setup; Khras does not need it to run.",
+warn:"Paste this token only here, on your own Worker — nowhere else. It is stored as a secret on this Worker of yours so future updates need only your owner key, not a fresh token; it is never logged or given to anyone. Any time you want, use \u201cDelete stored token\u201d on the update page or delete the token in the dashboard. Keep its expiry reasonable and keep your owner key safe.",
 tokenL:"2) Paste the token here",nameL:"Worker name",
 accountL:"Account ID (only if the token covers several accounts)",go:"Create and start",
 alt:"Other install routes (Termux and script) are in the project README; they do the same job.",
 working:"Creating… this takes a few seconds.",
-done:"Done! Khras is ready. First delete the token in the Cloudflare dashboard, then open Khras with the link below.",
+done:"Done! Khras is ready and the token is stored on your Worker for future updates. Keep your owner key and open Khras with the link below.",
 errs:{"bad-token-format":"That does not look like a token; copy it again.","token-rejected":"Cloudflare rejected the token; check its permissions and account.",
 "multiple-accounts":"This token covers several accounts; enter the right account ID and paste the token again.","account-not-in-token":"That account is not covered by this token.",
 "script-not-found":"No Worker with that name in that account; check the worker name.","name-mismatch":"Worker name does not match this page's address.",
 "bad-name":"Invalid worker name.","sfu-create-failed":"Creating the SFU app failed; check the Cloudflare Realtime permission.",
 "secret-set-failed":"Setting the keys on the Worker failed; created items were cleaned up, try again.",
 "rate-limited":"Too many attempts; wait a few minutes.","setup-busy":"Another setup is running; wait a moment.","bad-origin":"Wrong origin; open this page from your Worker URL.","bad-account":"Invalid account ID (32 hex characters).","no-account":"The token sees no account; check its permissions.","cf-error":"Cloudflare gave an unexpected answer; try again shortly.","secret-set-failed-cleanup":"Setting keys failed and cleanup was incomplete; check Realtime in the dashboard and delete the leftovers."},
-accountPh:"optional",openKhras:"Open Khras (after deleting the token)",generic:"It failed; please try again."}};
+accountPh:"optional",openKhras:"Open Khras",generic:"It failed; please try again."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){
   var t=T[lang];
@@ -2796,8 +2796,9 @@ document.getElementById("setupForm").addEventListener("submit",async function(ev
 // دکمه‌ی Deploy بدون هیچ secretی ورکر را بالا می‌آورد؛ تا وقتی SFU تنظیم
 // نشده، همین ورکر صفحه‌ی راه‌اندازی نشان می‌دهد. مالک توکن کم‌اجازه‌ی
 // خودش را فقط به ورکر خودش می‌دهد؛ ورکر با آن اپ SFU و کلید TURN می‌سازد
-// و secretهای خودش را با API کلادفلر می‌گذارد. توکن فقط در حافظه‌ی همان
-// درخواست می‌ماند: ذخیره نمی‌شود، لاگ نمی‌شود، در پاسخ برنمی‌گردد.
+// و secretهای خودش را با API کلادفلر می‌گذارد. توکن به تصمیم مالک به‌صورت
+// secret روی همین ورکر می‌ماند تا آپدیت فقط کلید مالک بخواهد؛ لاگ نمی‌شود،
+// در پاسخ برنمی‌گردد و از صفحه‌ی آپدیت قابل حذف است.
 // به محض گذاشته‌شدن secretها، راه‌اندازی برای همیشه قفل می‌شود.
 function isConfigured(env) {
   return !!(env && typeof env.SFU_APP_ID === "string" && env.SFU_APP_ID.trim() &&
@@ -2973,7 +2974,8 @@ async function handleSetup(request, env, url) {
       if (d.ok) turnId = ""; else orphanTurn = turnId;
     }
     const ownerKey = generateOwnerKey();
-    secrets.push(["OWNER_KEY_HASH", await ownerKeyHash(ownerKey)]);
+    secrets.push(["OWNER_KEY_HASH", await ownerKeyHash(ownerKey)],
+      ["CF_API_TOKEN", token], ["CF_ACCOUNT_ID", accountId]);
     // SFU آخر گذاشته می‌شود: لحظه‌ی قفل‌شدن راه‌اندازی همان آخرین قدم است.
     secrets.push(["SFU_APP_ID", sfuId], ["SFU_APP_SECRET", sfuSecret]);
     for (const [secretName, secretText] of secrets) {
@@ -2996,9 +2998,10 @@ async function handleSetup(request, env, url) {
 
 
 // --- آپدیت آسان داخل خود ورکر ---
-// مالک در /update توکن کم‌اجازه‌اش را فقط به ورکر خودش می‌دهد؛ ورکر آخرین
-// src/worker.js را از ریپوی رسمی می‌گیرد و خودش را با keep_bindings دوباره
-// دیپلوی می‌کند تا secretها و Durable Object بمانند. توکن ذخیره/لاگ نمی‌شود.
+// توکن نصب به‌صورت secret روی ورکر مالک می‌ماند؛ مالک در /update فقط کلید
+// مالک را می‌زند و ورکر با توکن ذخیره‌شده آخرین src/worker.js را از ریپوی
+// رسمی می‌گیرد و خودش را با keep_bindings دوباره دیپلوی می‌کند. توکن لاگ
+// نمی‌شود، در پاسخ برنمی‌گردد و با کلید مالک قابل حذف است.
 const UPDATE_SOURCE_URL =
   "https://raw.githubusercontent.com/SPARKY-CR/khras/main/src/worker.js";
 const UPDATE_PAGE = `<!doctype html>
@@ -3035,8 +3038,8 @@ a{color:#ffb84d}.top{display:flex;justify-content:space-between;align-items:cent
 <li dir="ltr" style="text-align:left">Calls: Edit (Cloudflare Realtime)</li>
 <li dir="ltr" style="text-align:left">Account Settings: Read</li></ul>
 <p><a href="https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20update" target="_blank" rel="noopener" data-t="dashLink">ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)</a></p>
-<p class="warn" data-t="warn">توکن را فقط همین‌جا، روی ورکر خودت بچسبان. فقط در حافظه‌ی همین درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از آپدیت در داشبورد حذفش کن.</p>
-<label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
+<p class="warn" data-t="warn">اگر توکن موقع نصب ذخیره شده، اینجا فقط کلید مالک را بزن؛ توکن تازه لازم نیست. توکن تازه فقط وقتی لازم است که توکن ذخیره‌شده نباشد یا منقضی شده باشد؛ آن هم روی ورکر خودت ذخیره می‌شود.</p>
+<label for="token" data-t="tokenL">۲) توکن (فقط اگر ذخیره نشده؛ وگرنه خالی بگذار)</label>
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
 <label for="ownerKey" data-t="ownerL">کلید مالک (نصب قدیمی؟ خالی بگذار؛ اولین آپدیت می‌سازدش)</label>
 <input id="ownerKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="khras-owner-...">
@@ -3045,6 +3048,7 @@ a{color:#ffb84d}.top{display:flex;justify-content:space-between;align-items:cent
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
 <input id="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="optional">
 <button id="go" type="submit" data-t="go">آپدیت کن</button>
+<button id="revoke" type="button" data-t="revoke" style="background:none;border:1px solid #7a3a3a;color:#ff8a80">حذف توکن ذخیره‌شده</button>
 <div id="msg" role="status" aria-live="polite"></div>
 <p class="warn" id="ownerKeyBox" hidden></p>
 <p><a href="/" data-t="openKhras">باز کردن خراس</a></p>
@@ -3052,12 +3056,12 @@ a{color:#ffb84d}.top{display:flex;justify-content:space-between;align-items:cent
 var T={fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس — آپدیت",brand:"خراس",
 h1:'آپدیت <span class="amber">خراس</span>',lead:"همین ورکر آخرین نسخه را از ریپوی رسمی می‌گیرد و خودش را آپدیت می‌کند؛ کلیدها، اتاق‌ها و تنظیمات می‌مانند.",
 cur:"نسخه‌ی فعلی",latest:"آخرین نسخه",
-tokenH:"<b>۱) توکن کم‌اجازه بساز</b> با همین سه اجازه، فقط برای همین حساب و کوتاه‌ترین انقضا:",
+tokenH:"<b>۱) اگر توکن ذخیره نشده، توکن کم‌اجازه بساز</b> با همین سه اجازه، فقط برای همین حساب:",
 dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
-warn:"توکن را فقط همین‌جا، روی ورکر خودت بچسبان. فقط در حافظه‌ی همین درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از آپدیت در داشبورد حذفش کن.",
-tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",
+warn:"اگر توکن موقع نصب ذخیره شده، اینجا فقط کلید مالک را بزن؛ توکن تازه لازم نیست. توکن تازه فقط وقتی لازم است که توکن ذخیره‌شده نباشد یا منقضی شده باشد؛ آن هم روی ورکر خودت ذخیره می‌شود و هر وقت خواستی با دکمه‌ی زیر حذفش می‌کنی.",
+tokenL:"۲) توکن (فقط اگر ذخیره نشده؛ وگرنه خالی بگذار)",nameL:"نام ورکر",accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",
 go:"آپدیت کن",openKhras:"باز کردن خراس",ownerL:"کلید مالک (نصب قدیمی؟ خالی بگذار؛ اولین آپدیت می‌سازدش)",working:"در حال آپدیت…",
-done:"تمام شد! خراس آپدیت شد. توکن را در داشبورد حذف کن.",
+done:"تمام شد! خراس آپدیت شد.",revoke:"حذف توکن ذخیره‌شده",revoked:"توکن ذخیره‌شده حذف شد؛ آپدیت بعدی توکن تازه می‌خواهد.",revokeConfirm:"توکن ذخیره‌شده حذف شود؟ آپدیت بعدی توکن تازه می‌خواهد.",
 uptodate:"همین حالا آخرین نسخه‌ای؛ آپدیتی لازم نیست.",
 errs:{"bad-token-format":"شکل توکن درست نیست.","token-rejected":"کلادفلر توکن را قبول نکرد؛ اجازه‌ها را بررسی کن.",
 "multiple-accounts":"توکن چند حساب دارد؛ شناسه‌ی حساب را وارد کن.","account-not-in-token":"این حساب جزو توکن نیست.",
@@ -3065,17 +3069,17 @@ errs:{"bad-token-format":"شکل توکن درست نیست.","token-rejected":"
 "bad-name":"نام ورکر معتبر نیست.","bad-account":"شناسه‌ی حساب معتبر نیست.","no-account":"توکن هیچ حسابی نمی‌بیند.",
 "rate-limited":"تلاش زیاد شد؛ چند دقیقه صبر کن.","update-busy":"یک آپدیت دیگر در حال انجام است.",
 "bad-origin":"صفحه را از نشانی خود ورکر باز کن.","bad-owner-key":"کلید مالک درست نیست.","source-failed":"گرفتن نسخه‌ی تازه از گیت‌هاب ناموفق بود؛ کمی بعد تلاش کن.",
-"deploy-failed":"آپدیت روی کلادفلر ناموفق بود؛ نسخه‌ی قبلی سر جایش است.","cf-error":"کلادفلر پاسخ نامنتظره داد."},
+"deploy-failed":"آپدیت روی کلادفلر ناموفق بود؛ نسخه‌ی قبلی سر جایش است.","cf-error":"کلادفلر پاسخ نامنتظره داد.","no-stored-token":"توکن ذخیره‌شده‌ای نیست.","revoke-failed":"حذف توکن ناموفق بود؛ دوباره تلاش کن."},
 generic:"ناموفق بود؛ دوباره تلاش کن."},
 en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — update",brand:"Khras",
 h1:'Update <span class="amber">Khras</span>',lead:"This Worker fetches the latest version from the official repo and updates itself; keys, rooms and settings stay.",
 cur:"Current version",latest:"Latest version",
-tokenH:"<b>1) Create a least-privilege token</b> with these three permissions, scoped to this account, shortest expiry:",
+tokenH:"<b>1) If no token is stored, create a least-privilege token</b> with these three permissions, scoped to this account:",
 dashLink:"Create the token with these permissions pre-selected",
-warn:"Paste the token only here, on your own Worker. It stays only in this request's memory; never stored or logged. Delete it in the dashboard after updating.",
-tokenL:"2) Paste the token here",nameL:"Worker name",accountL:"Account ID (only if the token covers several accounts)",
+warn:"If the token was stored at setup, just enter your owner key here — no fresh token needed. A fresh token is only needed when none is stored or it expired; it will be stored on your Worker and you can delete it any time with the button below.",
+tokenL:"2) Token (only if none is stored; otherwise leave empty)",nameL:"Worker name",accountL:"Account ID (only if the token covers several accounts)",
 go:"Update now",openKhras:"Open Khras",ownerL:"Owner key (old install? leave empty; first update creates it)",working:"Updating…",
-done:"Done! Khras is updated. Delete the token in the dashboard.",
+done:"Done! Khras is updated.",revoke:"Delete stored token",revoked:"Stored token deleted; the next update will need a fresh token.",revokeConfirm:"Delete the stored token? The next update will need a fresh token.",
 uptodate:"Already on the latest version; no update needed.",
 errs:{"bad-token-format":"That does not look like a token.","token-rejected":"Cloudflare rejected the token; check its permissions.",
 "multiple-accounts":"Token covers several accounts; enter the account ID.","account-not-in-token":"That account is not covered by this token.",
@@ -3083,7 +3087,7 @@ errs:{"bad-token-format":"That does not look like a token.","token-rejected":"Cl
 "bad-name":"Invalid worker name.","bad-account":"Invalid account ID.","no-account":"The token sees no account.",
 "rate-limited":"Too many attempts; wait a few minutes.","update-busy":"Another update is running.",
 "bad-origin":"Open this page from your Worker URL.","bad-owner-key":"Wrong owner key.","source-failed":"Fetching the new version from GitHub failed; try again shortly.",
-"deploy-failed":"Updating on Cloudflare failed; the previous version is untouched.","cf-error":"Cloudflare gave an unexpected answer."},
+"deploy-failed":"Updating on Cloudflare failed; the previous version is untouched.","cf-error":"Cloudflare gave an unexpected answer.","no-stored-token":"No stored token.","revoke-failed":"Deleting the token failed; try again."},
 generic:"It failed; please try again."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;
@@ -3110,6 +3114,18 @@ okb.textContent=(lang==="fa"?"کلید مالک تازه (فقط همین یک �
 if(data.latest)document.getElementById("latestVer").textContent=data.latest;}
 else{msg.className="err";msg.textContent=t.errs[data.error]||t.generic;btn.disabled=false;}
 }catch(e){msg.className="err";msg.textContent=t.generic;btn.disabled=false;}});
+document.getElementById("revoke").addEventListener("click",async function(){
+var t=T[lang],msg=document.getElementById("msg");
+if(!confirm(t.revokeConfirm))return;
+try{var res=await fetch("/api/update/revoke",{method:"POST",signal:AbortSignal.timeout(60000),
+headers:{"Content-Type":"application/json"},body:JSON.stringify({ownerKey:document.getElementById("ownerKey").value.trim(),
+name:document.getElementById("name").value.trim(),
+accountId:document.getElementById("account").value.trim()})});
+var data=await res.json().catch(function(){return{};});
+document.getElementById("ownerKey").value="";
+if(res.ok&&data.ok){msg.className="ok";msg.textContent=t.revoked;}
+else{msg.className="err";msg.textContent=t.errs[data.error]||t.generic;}
+}catch(e){msg.className="err";msg.textContent=t.generic;}});
 </script></body></html>`;
 
 function parseKhrasVersion(src) {
@@ -3139,6 +3155,8 @@ async function handleUpdateCheck(request, env) {
   const src = await fetchLatestSource();
   return json({ ok: !!src, current: KHRAS_VERSION,
     latest: src ? parseKhrasVersion(src) : null,
+    storedToken: !!(env && typeof env.CF_API_TOKEN === "string" &&
+      SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim())),
     updateAvailable: !!src && parseKhrasVersion(src) > KHRAS_VERSION });
 }
 async function handleUpdate(request, env, url) {
@@ -3155,7 +3173,11 @@ async function handleUpdate(request, env, url) {
   }
   const parsed = await readJsonBody(request, 4096);
   if (!parsed.ok) return json({ ok: false, error: "bad-body" }, parsed.status);
-  const token = typeof parsed.body.token === "string" ? parsed.body.token.trim() : "";
+  const providedToken = typeof parsed.body.token === "string"
+    ? parsed.body.token.trim() : "";
+  const storedToken = env && typeof env.CF_API_TOKEN === "string" &&
+    SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim()) ? env.CF_API_TOKEN.trim() : "";
+  const token = providedToken || storedToken;
   if (!SETUP_TOKEN_RE.test(token)) return json({ ok: false, error: "bad-token-format" }, 400);
   const hostLabel = url.hostname.endsWith(".workers.dev")
     ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
@@ -3163,21 +3185,30 @@ async function handleUpdate(request, env, url) {
     ? parsed.body.name.trim() : hostLabel;
   if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
   if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
-  const wantAccount = typeof parsed.body.accountId === "string"
-    ? parsed.body.accountId.trim() : "";
+  const wantAccount = typeof parsed.body.accountId === "string" &&
+    parsed.body.accountId.trim() ? parsed.body.accountId.trim()
+    : (!providedToken && env && typeof env.CF_ACCOUNT_ID === "string"
+      ? env.CF_ACCOUNT_ID.trim() : "");
   if (wantAccount && !SETUP_ACCOUNT_RE.test(wantAccount)) {
     return json({ ok: false, error: "bad-account" }, 400);
   }
   const ownerState = await ownerKeyOk(env, parsed.body.ownerKey);
   if (ownerState === false) return json({ ok: false, error: "bad-owner-key" }, 403);
+  // توکن ذخیره‌شده فقط با کلید مالک درست استفاده می‌شود؛ نصب قدیمیِ بی‌کلید
+  // باید اول با توکن تازه مالکیت را ثابت کند.
+  if (!providedToken && ownerState !== true) {
+    return json({ ok: false, error: "bad-owner-key" }, 403);
+  }
   if (updateInFlight) return json({ ok: false, error: "update-busy" }, 409);
   updateInFlight = true;
   try {
     const src = await fetchLatestSource();
     if (!src) return json({ ok: false, error: "source-failed" }, 502);
     const latest = parseKhrasVersion(src);
-    if (latest <= KHRAS_VERSION && ownerState === true) {
-      return json({ ok: true, upToDate: true, current: KHRAS_VERSION, latest });
+    if (latest <= KHRAS_VERSION && ownerState === true && storedToken &&
+        !providedToken) {
+      return json({ ok: true, upToDate: true, current: KHRAS_VERSION, latest,
+        storedToken: true });
     }
     const accounts = await cfApi(token, "GET", "/accounts?per_page=50");
     if (!accounts.ok && (accounts.status === 401 || accounts.status === 403 ||
@@ -3231,22 +3262,73 @@ async function handleUpdate(request, env, url) {
         ? "token-rejected" : "deploy-failed" }, put.status === 401 || put.status === 403 ? 401 : 502);
     }
     }
+    // نصب قدیمی در اولین آپدیت کلید مالک می‌گیرد و توکنش ذخیره می‌شود تا
+    // آپدیت‌های بعدی فقط کلید مالک بخواهند.
+    const toStore = [];
     if (ownerState === null) {
       newOwnerKey = generateOwnerKey();
+      toStore.push(["OWNER_KEY_HASH", await ownerKeyHash(newOwnerKey)]);
+    }
+    if (providedToken) {
+      toStore.push(["CF_API_TOKEN", providedToken],
+        ["CF_ACCOUNT_ID", accountId]);
+    }
+    for (const [secretName, secretText] of toStore) {
       const putSecret = await cfApi(token, "PUT",
         "/accounts/" + accountId + "/workers/scripts/" +
         encodeURIComponent(name) + "/secrets",
-        { name: "OWNER_KEY_HASH", text: await ownerKeyHash(newOwnerKey),
-          type: "secret_text" });
+        { name: secretName, text: secretText, type: "secret_text" });
       if (!putSecret.ok) {
         return json({ ok: true, current: KHRAS_VERSION, latest,
-          ownerKeyFailed: true });
+          ownerKeyFailed: ownerState === null, storedToken: !!storedToken });
       }
     }
     return json({ ok: true, current: KHRAS_VERSION, latest,
+      storedToken: !!(storedToken || providedToken),
       ...(latest <= KHRAS_VERSION ? { upToDate: true } : {}),
       ...(newOwnerKey ? { ownerKey: newOwnerKey } : {}) });
   } finally { updateInFlight = false; }
+}
+async function handleUpdateRevoke(request, env, url) {
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== url.origin) return json({ ok: false, error: "bad-origin" }, 403);
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && site !== "same-origin") return json({ ok: false, error: "bad-origin" }, 403);
+  if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase()
+      !== "application/json") return json({ ok: false, error: "bad-content-type" }, 415);
+  if (!(await rateLimit(env, "updrevoke:" + (await ipHash(request)), 5, 600000, true)) ||
+      !(await rateLimit(env, "updrevoke:global", 20, 3600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const parsed = await readJsonBody(request, 4096);
+  if (!parsed.ok) return json({ ok: false, error: "bad-body" }, parsed.status);
+  if ((await ownerKeyOk(env, parsed.body.ownerKey)) !== true) {
+    return json({ ok: false, error: "bad-owner-key" }, 403);
+  }
+  const token = env && typeof env.CF_API_TOKEN === "string" &&
+    SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim()) ? env.CF_API_TOKEN.trim() : "";
+  if (!token) return json({ ok: false, error: "no-stored-token" }, 400);
+  const hostLabel = url.hostname.endsWith(".workers.dev")
+    ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
+  const name = typeof parsed.body.name === "string" && parsed.body.name.trim()
+    ? parsed.body.name.trim() : hostLabel;
+  if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
+  if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
+  const accountId = typeof parsed.body.accountId === "string" &&
+    parsed.body.accountId.trim() ? parsed.body.accountId.trim()
+    : (env && typeof env.CF_ACCOUNT_ID === "string"
+      ? env.CF_ACCOUNT_ID.trim() : "");
+  if (!SETUP_ACCOUNT_RE.test(accountId)) {
+    return json({ ok: false, error: "bad-account" }, 400);
+  }
+  for (const secretName of ["CF_API_TOKEN", "CF_ACCOUNT_ID"]) {
+    const del = await cfApi(token, "DELETE", "/accounts/" + accountId +
+      "/workers/scripts/" + encodeURIComponent(name) + "/secrets/" + secretName);
+    if (!del.ok && del.status !== 404) {
+      return json({ ok: false, error: "revoke-failed" }, 502);
+    }
+  }
+  return json({ ok: true, storedToken: false });
 }
 function updatePage(url) {
   const hostLabel = url.hostname.endsWith(".workers.dev")
@@ -3311,6 +3393,9 @@ export default {
     }
     if (url.pathname === "/api/update" && request.method === "POST") {
       return handleUpdate(request, env, url);
+    }
+    if (url.pathname === "/api/update/revoke" && request.method === "POST") {
+      return handleUpdateRevoke(request, env, url);
     }
     if (url.pathname.startsWith("/ws/")) {
       if (!originOk(request, url)) {
