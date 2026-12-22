@@ -79,4 +79,84 @@ let cookie="";
 // logout clears
 {const r=await post("/api/owner/logout",{},{Cookie:cookie});
  check("logout clears cookie",/Max-Age=0/.test(r.headers.get("set-cookie")||""));}
+
+// --- default login admin/khras: forced change, nothing else works ---
+{
+ const envD={...env}; delete envD.OWNER_USER; delete envD.OWNER_PASS_HASH;
+ const postD=(path,body,headers={})=>worker.fetch(new Request(base+path,{method:"POST",
+  headers:Object.assign({"Content-Type":"application/json",Origin:base,"CF-Connecting-IP":"5.6.7.8"},headers),
+  body:JSON.stringify(body)}),envD);
+ let r=await postD("/api/owner/login",{username:"admin",password:"wrong"});
+ check("default wrong password 403",r.status===403&&!r.headers.get("set-cookie"));
+ r=await postD("/api/owner/login",{username:"root",password:"khras"});
+ check("default wrong user 403",r.status===403);
+ r=await postD("/api/owner/login",{username:"admin",password:"khras"});
+ const d0=await r.clone().json(); const ck=(r.headers.get("set-cookie")||"").split(";")[0];
+ check("default login ok mustChange",r.status===200&&d0.mustChange===true&&!!ck);
+ const st=await worker.fetch(new Request(base+"/api/owner/status?room=ABCDEFGHIJ",{headers:{Cookie:ck}}),envD);
+ const sd=await st.json();
+ check("default status minimal only",sd.ok&&sd.mustChange===true&&!("usage" in sd)&&!("storedToken" in sd)&&!("room" in sd));
+ const delBefore=deleted.length;
+ r=await postD("/api/owner/delete-room",{room:"ABCDEFGHIJ"},{Cookie:ck});
+ check("default session cannot delete room",r.status===401);
+ r=await postD("/api/owner/update",{},{Cookie:ck});
+ check("default session cannot update",r.status===401);
+ r=await postD("/api/owner/revoke-token",{},{Cookie:ck});
+ check("default session cannot revoke token",r.status===401);
+ check("no room deleted by default session",deleted.length===delBefore);
+ // weak / default-as-new rejected
+ r=await postD("/api/owner/password",{username:"admin",password:"khras"},{Cookie:ck});
+ check("cannot keep default password",r.status===400);
+ // proper change clears flag
+ const realFetch=globalThis.fetch;let calls=[];
+ globalThis.fetch=async(url,o={})=>{calls.push({url:String(url),body:o.body});return Response.json({success:true,result:{}});};
+ r=await postD("/api/owner/password",{username:"morteza",password:"brand-new-pass"},{Cookie:ck});
+ const names=calls.map(c=>JSON.parse(c.body).name);
+ const flag=calls.map(c=>JSON.parse(c.body)).find(x=>x.name==="OWNER_MUST_CHANGE");
+ check("forced change stores creds + clears flag",r.status===200&&names.includes("OWNER_USER")&&names.includes("OWNER_PASS_HASH")&&flag&&flag.text==="0");
+ globalThis.fetch=realFetch;
+}
+// default does NOT work once real creds exist
+{const r=await post("/api/owner/login",{username:"admin",password:"khras"});
+ check("default rejected when creds set",r.status===403);}
+// stored default + MUST_CHANGE=1 (fresh setup, empty fields)
+{
+ const salt2="22".repeat(16);
+ const h2=crypto.pbkdf2Sync("khras",Buffer.from(salt2,"hex"),100000,32,"sha256").toString("hex");
+ const envM={...env,OWNER_USER:"admin",OWNER_PASS_HASH:salt2+":"+h2,OWNER_MUST_CHANGE:"1"};
+ const r=await worker.fetch(new Request(base+"/api/owner/login",{method:"POST",
+  headers:{"Content-Type":"application/json",Origin:base,"CF-Connecting-IP":"9.9.9.9"},
+  body:JSON.stringify({username:"admin",password:"khras"})}),envM);
+ const d=await r.clone().json(); const ck=(r.headers.get("set-cookie")||"").split(";")[0];
+ check("stored default login mustChange",r.status===200&&d.mustChange===true);
+ const st=await worker.fetch(new Request(base+"/api/owner/status",{headers:{Cookie:ck}}),envM);
+ const sd=await st.json();
+ check("stored default status minimal",sd.mustChange===true&&!("usage" in sd));
+}
+check("setup page warns default fa/en",src.includes("admin / khras")&&src.includes("defaultWarn"));
+
+// forced change works with NO stored token (creds persist in owner DO)
+{
+ let stored=null;
+ const envN={SFU_APP_ID:"x",SFU_APP_SECRET:"y",
+  ROOMS:{idFromName:n=>n,get:name=>({fetch:async(url,o={})=>{
+   const u=new URL(url);
+   if(u.pathname==="/rate")return Response.json({ok:true});
+   if(u.pathname==="/owner-creds"&&o.method==="POST"){stored=JSON.parse(o.body);return Response.json({ok:true});}
+   if(u.pathname==="/owner-creds")return Response.json({ok:true,creds:stored});
+   return Response.json({ok:true});}})}};
+ const postN=(path,body,headers={})=>worker.fetch(new Request(base+path,{method:"POST",
+  headers:Object.assign({"Content-Type":"application/json",Origin:base,"CF-Connecting-IP":"3.3.3.3"},headers),
+  body:JSON.stringify(body)}),envN);
+ let r=await postN("/api/owner/login",{username:"admin",password:"khras"});
+ const ck=(r.headers.get("set-cookie")||"").split(";")[0];
+ check("no-token default login",r.status===200);
+ r=await postN("/api/owner/password",{username:"newowner",password:"fresh-pass-123"},{Cookie:ck});
+ check("no-token forced change succeeds via DO",r.status===200&&stored&&stored.user==="newowner"&&!stored.passHash.includes("fresh"));
+ r=await postN("/api/owner/login",{username:"admin",password:"khras"});
+ check("default dead after DO change",r.status===403);
+ r=await postN("/api/owner/login",{username:"newowner",password:"fresh-pass-123"});
+ const d=await r.clone().json();
+ check("new creds login full",r.status===200&&d.mustChange===false);
+}
 console.log(`owner: ${passed}/${passed+failed}`); if(failed)process.exit(1);

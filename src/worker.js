@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122203; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122204; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -923,6 +923,21 @@ export class CallRoom {
 
     if (url.pathname === "/owner-delete-room" && request.method === "POST") {
       return this.withLock(async () => { await this.deleteRoomNow(); return json({ ok: true }); });
+    }
+    if (url.pathname === "/owner-creds" && request.method === "GET") {
+      return json({ ok: true, creds: (await this.ctx.storage.get("ownerCreds")) || null });
+    }
+    if (url.pathname === "/owner-creds" && request.method === "POST") {
+      const parsed = await readJsonBody(request, 4096);
+      if (!parsed.ok) return json({ ok: false }, parsed.status);
+      const user = typeof parsed.body.user === "string" ? parsed.body.user.trim() : "";
+      const passHash = typeof parsed.body.passHash === "string" ? parsed.body.passHash.trim() : "";
+      if (!/^[A-Za-z0-9_.-]{3,32}$/.test(user) ||
+          !/^[0-9a-f]{32}:[0-9a-f]{64}$/.test(passHash)) {
+        return json({ ok: false, error: "bad-creds" }, 400);
+      }
+      await this.ctx.storage.put("ownerCreds", { user, passHash });
+      return json({ ok: true });
     }
     if (url.pathname === "/owner-room-info" && request.method === "GET") {
       const settings = sanitizeSettings(await this.ctx.storage.get("settings"));
@@ -2701,9 +2716,10 @@ a{color:#ffb84d}
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
 <label for="name" data-t="nameL">نام ورکر</label>
 <input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
-<label for="ownerUser" data-t="ownerUserL">نام کاربری پنل مالک</label>
-<input id="ownerUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="owner">
-<label for="ownerPass" data-t="ownerPassL">رمز پنل مالک (حداقل ۸ نویسه)</label>
+<label for="ownerUser" data-t="ownerUserL">نام کاربری پنل مالک (اختیاری)</label>
+<input id="ownerUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="admin">
+<label for="ownerPass" data-t="ownerPassL">رمز پنل مالک (اختیاری؛ حداقل ۸ نویسه)</label>
+<p class="warn" data-t="defaultWarn">⚠️ اگر نام کاربری و رمز پنل را خالی بگذاری، ورود پیش‌فرض پنل admin / khras است و در اولین ورود مجبوری عوضش کنی؛ تا عوضش نکنی هیچ کار دیگری در پنل نمی‌شود کرد. بلافاصله بعد از نصب وارد شو و عوضش کن، چون این رمز پیش‌فرض را همه می‌دانند.</p>
 <input id="ownerPass" type="password" autocomplete="new-password">
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
 <input id="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" data-t-ph="accountPh" placeholder="اختیاری">
@@ -2722,7 +2738,7 @@ lead:"ورکر تو بالا آمده؛ فقط مرکز تماس (SFU) و کلی
 tokenH:"<b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب، با این سه اجازه:",
 dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
 warn:"این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن به‌صورت secret روی همین ورکر خودت ذخیره می‌شود تا آپدیت بعدی فقط کلید مالک بخواهد و توکن تازه لازم نباشد؛ لاگ نمی‌شود و به هیچ‌کس داده نمی‌شود. هر وقت خواستی، در صفحه‌ی آپدیت دکمه‌ی «حذف توکن ذخیره‌شده» را بزن یا توکن را در داشبورد حذف کن. برای امنیت، انقضای توکن را بلند نگیر و کلید مالک را نگه دار.",
-tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",ownerUserL:"نام کاربری پنل مالک",ownerPassL:"رمز پنل مالک (حداقل ۸ نویسه)",
+tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",ownerUserL:"نام کاربری پنل مالک (اختیاری)",ownerPassL:"رمز پنل مالک (اختیاری؛ حداقل ۸ نویسه)",defaultWarn:"⚠️ اگر نام کاربری و رمز پنل را خالی بگذاری، ورود پیش‌فرض پنل admin / khras است و در اولین ورود مجبوری عوضش کنی؛ تا عوضش نکنی هیچ کار دیگری در پنل نمی‌شود کرد. بلافاصله بعد از نصب وارد شو و عوضش کن، چون این رمز پیش‌فرض را همه می‌دانند.",
 accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",go:"بساز و راه بینداز",
 alt:"راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.",
 working:"در حال ساختن… چند ثانیه طول می‌کشد.",
@@ -2740,7 +2756,7 @@ lead:"Your Worker is up; only the call center (SFU) and TURN key remain. This pa
 tokenH:"<b>1) Create a least-privilege token:</b> in the Cloudflare dashboard under API Tokens, make a new token scoped to this one account with these three permissions:",
 dashLink:"Create the token with these permissions pre-selected",
 warn:"Paste this token only here, on your own Worker — nowhere else. It is stored as a secret on this Worker of yours so future updates need only your owner key, not a fresh token; it is never logged or given to anyone. Any time you want, use \u201cDelete stored token\u201d on the update page or delete the token in the dashboard. Keep its expiry reasonable and keep your owner key safe.",
-tokenL:"2) Paste the token here",nameL:"Worker name",ownerUserL:"Owner panel username",ownerPassL:"Owner panel password (min 8 chars)",
+tokenL:"2) Paste the token here",nameL:"Worker name",ownerUserL:"Owner panel username (optional)",ownerPassL:"Owner panel password (optional; min 8 chars)",defaultWarn:"⚠️ If you leave the panel username/password empty, the default panel login is admin / khras and you must change it on first login; no other panel action works until you do. Log in and change it immediately after setup, because everyone knows this default password.",
 accountL:"Account ID (only if the token covers several accounts)",go:"Create and start",
 alt:"Other install routes (Termux and script) are in the project README; they do the same job.",
 working:"Creating… this takes a few seconds.",
@@ -2896,10 +2912,16 @@ async function handleSetup(request, env, url) {
     ? parsed.body.name.trim() : hostLabel;
   if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
   if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
-  const ownerUser = typeof parsed.body.username === "string" ? parsed.body.username.trim() : "";
-  const ownerPass = typeof parsed.body.password === "string" ? parsed.body.password : "";
+  let ownerUser = typeof parsed.body.username === "string" ? parsed.body.username.trim() : "";
+  let ownerPass = typeof parsed.body.password === "string" ? parsed.body.password : "";
+  // خالی یعنی ورود پیش‌فرض admin/khras با تغییر اجباری در اولین ورود.
+  const ownerDefault = !ownerUser && !ownerPass;
+  if (ownerDefault) { ownerUser = DEFAULT_OWNER_USER; ownerPass = DEFAULT_OWNER_PASS; }
   if (!OWNER_USER_RE.test(ownerUser)) return json({ ok: false, error: "bad-username" }, 400);
-  if (ownerPass.length < 8 || ownerPass.length > 128) return json({ ok: false, error: "weak-password" }, 400);
+  if (!ownerDefault && (ownerPass.length < 8 || ownerPass.length > 128 ||
+      ownerPass === DEFAULT_OWNER_PASS)) {
+    return json({ ok: false, error: "weak-password" }, 400);
+  }
   const wantAccount = typeof parsed.body.accountId === "string"
     ? parsed.body.accountId.trim() : "";
   if (wantAccount && !SETUP_ACCOUNT_RE.test(wantAccount)) {
@@ -2998,6 +3020,7 @@ async function handleSetup(request, env, url) {
     const ownerKey = generateOwnerKey();
     secrets.push(["OWNER_KEY_HASH", await ownerKeyHash(ownerKey)],
       ["OWNER_USER", ownerUser], ["OWNER_PASS_HASH", await ownerPassRecord(ownerPass)],
+      ["OWNER_MUST_CHANGE", ownerDefault ? "1" : "0"],
       ["WORKER_NAME", name],
       ["CF_API_TOKEN", token], ["CF_ACCOUNT_ID", accountId]);
     // SFU آخر گذاشته می‌شود: لحظه‌ی قفل‌شدن راه‌اندازی همان آخرین قدم است.
@@ -3368,6 +3391,36 @@ function updatePage(url) {
 // ورود با نام کاربری+رمز (هش PBKDF2 نمک‌دار به‌صورت secret) یا کلید مالک
 // برای بازیابی. نشست کوکی httpOnly امضاشده است؛ تغییر رمز نشست‌ها را باطل می‌کند.
 const OWNER_USER_RE = /^[A-Za-z0-9_.-]{3,32}$/;
+// ورود پیش‌فرض پنل وقتی مالک نام/رمز نگذاشته: فقط برای اولین ورود است و
+// نشستش «فقط تغییر رمز» است؛ هیچ اکشن دیگری در پنل با آن انجام نمی‌شود.
+const DEFAULT_OWNER_USER = "admin";
+const DEFAULT_OWNER_PASS = "khras";
+function ownerHasCreds(env) {
+  return !!(env && typeof env.OWNER_USER === "string" &&
+    OWNER_USER_RE.test(env.OWNER_USER.trim()) &&
+    typeof env.OWNER_PASS_HASH === "string" &&
+    /^[0-9a-f]{32}:[0-9a-f]{64}$/.test(env.OWNER_PASS_HASH.trim()));
+}
+function ownerMustChange(env) {
+  return !ownerHasCreds(env) || (env && env.OWNER_MUST_CHANGE === "1");
+}
+// نام‌ورمز پنل: تغییر رمز در DO مالک ذخیره می‌شود تا نصب‌های قدیمیِ بدون
+// توکن ذخیره‌شده هم بتوانند رمز پیش‌فرض را عوض کنند؛ secretها مقدار اولیه‌اند.
+async function ownerCreds(env) {
+  try {
+    const stub = env.ROOMS.get(env.ROOMS.idFromName("__owner__"));
+    const res = await stub.fetch("https://internal/owner-creds");
+    const data = await res.json();
+    const c = data && data.creds;
+    if (c && OWNER_USER_RE.test(String(c.user || "")) &&
+        /^[0-9a-f]{32}:[0-9a-f]{64}$/.test(String(c.passHash || ""))) {
+      return { user: c.user, passHash: c.passHash, mustChange: false };
+    }
+  } catch (e) {}
+  return { user: ownerHasCreds(env) ? env.OWNER_USER.trim() : "",
+    passHash: ownerHasCreds(env) ? env.OWNER_PASS_HASH.trim() : "",
+    mustChange: ownerMustChange(env) };
+}
 async function ownerPassRecord(password) {
   const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
   const key = await crypto.subtle.importKey("raw",
@@ -3376,9 +3429,9 @@ async function ownerPassRecord(password) {
     { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(salt), iterations: PW_PBKDF2_ITER }, key, 256);
   return salt + ":" + bytesToHex(new Uint8Array(bits));
 }
-async function ownerPassOk(env, user, password) {
-  const storedUser = env && typeof env.OWNER_USER === "string" ? env.OWNER_USER.trim() : "";
-  const rec = env && typeof env.OWNER_PASS_HASH === "string" ? env.OWNER_PASS_HASH.trim() : "";
+async function ownerPassOk(env, user, password, creds) {
+  const storedUser = creds ? creds.user : "";
+  const rec = creds ? creds.passHash : "";
   const m = /^([0-9a-f]{32}):([0-9a-f]{64})$/.exec(rec);
   // کاربر ناشناخته هم همان هزینه‌ی PBKDF2 را می‌پردازد تا زمان پاسخ لو ندهد.
   const salt = m ? m[1] : "00".repeat(16);
@@ -3387,28 +3440,43 @@ async function ownerPassOk(env, user, password) {
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(salt), iterations: PW_PBKDF2_ITER }, key, 256);
   const hash = bytesToHex(new Uint8Array(bits));
+  if (!creds || !creds.passHash) {
+    // نصب قدیمی/بدون نام‌ورمز: فقط ورود پیش‌فرض، آن هم تغییر-اجباری.
+    return user === DEFAULT_OWNER_USER && String(password || "") === DEFAULT_OWNER_PASS;
+  }
   return !!(m && storedUser && user === storedUser && timingSafeEqualHex(hash, m[2]));
 }
-async function ownerSessionSig(env, payload) {
-  const material = "khras-owner-session:" + (env.OWNER_KEY_HASH || "") + ":" + (env.OWNER_PASS_HASH || "");
+async function ownerSessionSig(env, payload, creds) {
+  const material = "khras-owner-session:" + (env.OWNER_KEY_HASH || "") + ":" +
+    ((creds && creds.passHash) || env.OWNER_PASS_HASH || "");
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(material),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
   return bytesToHex(new Uint8Array(sig));
 }
-async function makeOwnerSession(env) {
+async function makeOwnerSession(env, scope, creds) {
   const exp = Date.now() + 2 * 60 * 60 * 1000;
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-  const payload = exp + "." + nonce;
-  return payload + "." + await ownerSessionSig(env, payload);
+  const payload = exp + "." + nonce + "." + (scope === "change" ? "c" : "f");
+  return payload + "." + await ownerSessionSig(env, payload, creds);
+}
+// "full" | "change" (فقط تغییر رمز) | null. نشست قدیمی بدون scope = full،
+// ولی تا وقتی تغییر اجباری پابرجاست به change تنزل می‌کند.
+async function ownerSessionScope(request, env, creds) {
+  const cookie = request.headers.get("Cookie") || "";
+  const m = /(?:^|;\s*)khras_owner=([0-9]+\.[0-9a-f]{32}(?:\.[fc])?\.[0-9a-f]{64})(?:;|$)/.exec(cookie);
+  if (!m) return null;
+  const parts = m[1].split(".");
+  const sig = parts.pop();
+  const payload = parts.join(".");
+  if (!(Number(parts[0]) > Date.now())) return null;
+  const state = creds || await ownerCreds(env);
+  if (!timingSafeEqualHex(await ownerSessionSig(env, payload, state), sig)) return null;
+  if (parts[2] === "c" || state.mustChange) return "change";
+  return "full";
 }
 async function ownerSessionOk(request, env) {
-  const cookie = request.headers.get("Cookie") || "";
-  const m = /(?:^|;\s*)khras_owner=([0-9]+\.[0-9a-f]{32}\.[0-9a-f]{64})(?:;|$)/.exec(cookie);
-  if (!m) return false;
-  const [exp, nonce, sig] = m[1].split(".");
-  if (!(Number(exp) > Date.now())) return false;
-  return timingSafeEqualHex(await ownerSessionSig(env, exp + "." + nonce), sig);
+  return (await ownerSessionScope(request, env)) === "full";
 }
 function ownerCookie(value, maxAge) {
   return "khras_owner=" + value + "; Path=/; Max-Age=" + maxAge +
@@ -3434,15 +3502,19 @@ async function handleOwnerLogin(request, env, url) {
   }
   const body = await ownerJson(request);
   if (!body) return json({ ok: false, error: "bad-body" }, 400);
-  let ok = false;
+  const creds = await ownerCreds(env);
+  let ok = false, viaDefault = false;
   if (typeof body.ownerKey === "string" && body.ownerKey.trim()) {
     ok = (await ownerKeyOk(env, body.ownerKey)) === true;
   } else if (typeof body.username === "string" && typeof body.password === "string") {
-    ok = await ownerPassOk(env, body.username.trim(), body.password);
+    ok = await ownerPassOk(env, body.username.trim(), body.password, creds);
+    viaDefault = ok && creds.mustChange;
   }
   if (!ok) return json({ ok: false, error: "bad-login" }, 403);
-  const res = json({ ok: true });
-  res.headers.set("Set-Cookie", ownerCookie(await makeOwnerSession(env), 7200));
+  const mustChange = creds.mustChange;
+  const res = json({ ok: true, mustChange });
+  res.headers.set("Set-Cookie", ownerCookie(
+    await makeOwnerSession(env, viaDefault ? "change" : "full", creds), 7200));
   return res;
 }
 async function ownerUsage(env) {
@@ -3457,7 +3529,13 @@ async function ownerUsage(env) {
   } catch (e) { return null; }
 }
 async function handleOwnerStatus(request, env, url) {
-  if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+  const creds = await ownerCreds(env);
+  const scope = await ownerSessionScope(request, env, creds);
+  if (!scope) return json({ ok: false, error: "unauthorized" }, 401);
+  if (scope === "change") {
+    return json({ ok: true, mustChange: true,
+      username: creds.user || DEFAULT_OWNER_USER });
+  }
   if (!(await rateLimit(env, "ownerstatus:" + (await ipHash(request)), 60, 600000, true))) {
     return json({ ok: false, error: "rate-limited" }, 429);
   }
@@ -3470,8 +3548,8 @@ async function handleOwnerStatus(request, env, url) {
       if (res.ok) roomInfo = await res.json();
     } catch (e) {}
   }
-  return json({ ok: true, version: KHRAS_VERSION,
-    username: env.OWNER_USER || null, hasPassword: !!env.OWNER_PASS_HASH,
+  return json({ ok: true, mustChange: false, version: KHRAS_VERSION,
+    username: creds.user || null, hasPassword: !!creds.passHash,
     storedToken: !!(env.CF_API_TOKEN && SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim())),
     turn: !!(env.TURN_KEY_ID && env.TURN_KEY_SECRET),
     usage: await ownerUsage(env), defaults: DEFAULT_SETTINGS, room: roomInfo });
@@ -3495,22 +3573,33 @@ async function putOwnerSecrets(env, url, pairs) {
 }
 async function handleOwnerPassword(request, env, url) {
   if (!ownerOriginOk(request, url)) return json({ ok: false, error: "bad-origin" }, 403);
-  if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+  if (!(await ownerSessionScope(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
   if (!(await rateLimit(env, "ownerpw:" + (await ipHash(request)), 5, 600000, true))) {
     return json({ ok: false, error: "rate-limited" }, 429);
   }
   const body = await ownerJson(request);
   if (!body) return json({ ok: false, error: "bad-body" }, 400);
+  const creds = await ownerCreds(env);
   const username = typeof body.username === "string" && body.username.trim()
-    ? body.username.trim() : (env.OWNER_USER || "");
+    ? body.username.trim() : (creds.user || DEFAULT_OWNER_USER);
   const password = typeof body.password === "string" ? body.password : "";
   if (!OWNER_USER_RE.test(username)) return json({ ok: false, error: "bad-username" }, 400);
-  if (password.length < 8 || password.length > 128) {
+  if (password.length < 8 || password.length > 128 || password === DEFAULT_OWNER_PASS) {
     return json({ ok: false, error: "weak-password" }, 400);
   }
-  const ok = await putOwnerSecrets(env, url,
-    [["OWNER_USER", username], ["OWNER_PASS_HASH", await ownerPassRecord(password)]]);
-  if (!ok) return json({ ok: false, error: "no-stored-token" }, 400);
+  const passHash = await ownerPassRecord(password);
+  let ok = false;
+  try {
+    const stub = env.ROOMS.get(env.ROOMS.idFromName("__owner__"));
+    const res2 = await stub.fetch("https://internal/owner-creds", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user: username, passHash }) });
+    ok = res2.ok;
+  } catch (e) {}
+  const secretOk = await putOwnerSecrets(env, url,
+    [["OWNER_USER", username], ["OWNER_PASS_HASH", passHash],
+     ["OWNER_MUST_CHANGE", "0"]]);
+  if (!ok && !secretOk) return json({ ok: false, error: "no-stored-token" }, 400);
   const res = json({ ok: true, username });
   res.headers.set("Set-Cookie", ownerCookie("", 0)); // نشست‌های قبلی باطل
   return res;
@@ -3552,7 +3641,15 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <button data-t="login" type="submit">ورود</button>
 <label data-t="recoverL" for="ownerKey">یا کلید مالک (بازیابی)</label><input id="ownerKey" type="password" placeholder="khras-owner-...">
 <button class="ghost" data-t="recover" id="recoverBtn" type="button">ورود با کلید مالک</button>
+<p data-t="defaultHint">اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.</p>
 </form>
+<section class="card" id="changeCard" hidden>
+<p data-t="mustChange">⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند.</p>
+<label data-t="newUserL" for="chgUser">نام کاربری تازه</label><input id="chgUser" autocapitalize="none" value="admin">
+<label data-t="newPassL" for="chgPass">رمز تازه (حداقل ۸ نویسه)</label><input id="chgPass" type="password" autocomplete="new-password">
+<button id="chgBtn" data-t="changePw" type="button">تغییر نام کاربری/رمز</button>
+<button class="ghost" id="chgLogoutBtn" data-t="logout" type="button">خروج</button>
+</section>
 <section class="card" id="dash" hidden>
 <div class="row"><span data-t="version">نسخه</span><b id="version">…</b></div>
 <div class="row"><span data-t="latest">آخرین نسخه</span><b id="latest">…</b></div>
@@ -3574,8 +3671,8 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <p><a href="/" data-t="open">باز کردن خراس</a> · <a href="/update" data-t="updatePage">صفحه‌ی آپدیت</a></p>
 </section><div id="msg" role="status" aria-live="polite"></div>
 </main><script>
-var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید"},
-en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval"}};
+var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.",mustChange:"⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
+en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",defaultHint:"If you set no username/password at setup, the default login is admin / khras; you must change it on first login.",mustChange:"⚠️ You logged in with the default password. Set a new username and password before anything else; no other panel action works until you do."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;document.getElementById("langBtn").textContent=t.btn;
 document.querySelectorAll("[data-t]").forEach(function(el){el.innerHTML=t[el.getAttribute("data-t")];});try{localStorage.setItem("khras-lang",lang)}catch(e){}}
@@ -3586,7 +3683,10 @@ async function post(path,body){var r=await fetch(path,{method:"POST",headers:{"C
 return {r:r,d:await r.json().catch(function(){return{};})};}
 async function status(room){var r=await fetch("/api/owner/status"+(room?"?room="+encodeURIComponent(room):""),{cache:"no-store"});
 if(!r.ok)return false;var d=await r.json(),t=T[lang];
-document.getElementById("loginForm").hidden=true;document.getElementById("dash").hidden=false;
+document.getElementById("loginForm").hidden=true;
+if(d.mustChange){document.getElementById("dash").hidden=true;document.getElementById("changeCard").hidden=false;
+if(d.username)document.getElementById("chgUser").value=d.username;return true;}
+document.getElementById("changeCard").hidden=true;document.getElementById("dash").hidden=false;
 document.getElementById("version").textContent=d.version;
 document.getElementById("storedToken").textContent=d.storedToken?t.yes:t.no;
 document.getElementById("turn").textContent=d.turn?t.yes:t.no;
@@ -3613,10 +3713,12 @@ var x=await post("/api/owner/revoke-token",{});say(x.d.ok?T[lang].done:(x.d.erro
 document.getElementById("roomBtn").addEventListener("click",function(){status(document.getElementById("room").value.trim());});
 document.getElementById("deleteRoomBtn").addEventListener("click",async function(){if(!confirm(T[lang].confirmDel))return;
 var x=await post("/api/owner/delete-room",{room:document.getElementById("room").value.trim()});say(x.d.ok?T[lang].done:(x.d.error||T[lang].bad),x.d.ok);});
-document.getElementById("pwBtn").addEventListener("click",async function(){
-var x=await post("/api/owner/password",{username:document.getElementById("newUser").value.trim(),password:document.getElementById("newPass").value});
-document.getElementById("newPass").value="";
-if(x.d.ok){say(T[lang].pwDone,true);setTimeout(function(){location.reload();},1200);}else say(x.d.error||T[lang].bad);});
+async function changePw(uId,pId){var x=await post("/api/owner/password",{username:document.getElementById(uId).value.trim(),password:document.getElementById(pId).value});
+document.getElementById(pId).value="";
+if(x.d.ok){say(T[lang].pwDone,true);setTimeout(function(){location.reload();},1200);}else say(x.d.error||T[lang].bad);}
+document.getElementById("pwBtn").addEventListener("click",function(){changePw("newUser","newPass");});
+document.getElementById("chgBtn").addEventListener("click",function(){changePw("chgUser","chgPass");});
+document.getElementById("chgLogoutBtn").addEventListener("click",async function(){await post("/api/owner/logout");location.reload();});
 </script></body></html>`;
 function ownerPage() { return new Response(OWNER_PAGE, { headers: SETUP_HEADERS }); }
 

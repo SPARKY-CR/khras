@@ -120,7 +120,7 @@ function setupReq(body, headers = {}) {
     .map((c) => c.body.name);
   check("secrets set TURN first, token stored, SFU last",
     JSON.stringify(secretNames) ===
-    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "OWNER_USER", "OWNER_PASS_HASH", "WORKER_NAME", "CF_API_TOKEN", "CF_ACCOUNT_ID", "SFU_APP_ID", "SFU_APP_SECRET"]));
+    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "OWNER_USER", "OWNER_PASS_HASH", "OWNER_MUST_CHANGE", "WORKER_NAME", "CF_API_TOKEN", "CF_ACCOUNT_ID", "SFU_APP_ID", "SFU_APP_SECRET"]));
   check("owner key shown once at setup", typeof data.ownerKey === "string" && data.ownerKey.startsWith("khras-owner-"));
   check("all CF calls carry the pasted token only",
     calls.every((c) => c.auth === "Bearer " + TOKEN));
@@ -159,6 +159,19 @@ function setupReq(body, headers = {}) {
   mockCf({ accounts: (ok, bad) => bad(401) });
   r = await worker.fetch(setupReq({ token: TOKEN }), env);
   check("rejected token is 401", r.status === 401);
+}
+
+// empty panel creds -> default admin + must-change flag
+{
+  const env = makeEnv(); mockCf();
+  const r = await worker.fetch(setupReq({ token: TOKEN, username: "", password: "" }), env);
+  const secs = calls.filter((c) => c.path.endsWith("/secrets")).map((c) => c.body);
+  const user = secs.find((x) => x.name === "OWNER_USER");
+  const flag = secs.find((x) => x.name === "OWNER_MUST_CHANGE");
+  check("empty creds set default admin + must-change", r.status === 200 &&
+    user && user.text === "admin" && flag && flag.text === "1");
+  check("default password never stored plaintext",
+    secs.every((x) => x.text !== "khras"));
 }
 globalThis.fetch = realFetch;
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -757,6 +757,9 @@ if [ -n "$OWNER_KEY" ]; then
   echo "Owner key (shown only once; keep it, needed for updates): $OWNER_KEY"
   echo "The setup token is stored on your Worker for updates; delete it"
   echo "any time from the Worker's /update page."
+echo "WARNING: owner panel default login is admin / khras — open /owner"
+echo "and change it immediately; first login forces the change and no"
+echo "other panel action works until you do."
 fi
 
 echo "7/7 Verifying the workers.dev route…"
