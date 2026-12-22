@@ -20,7 +20,7 @@ function req(body, headers = {}) {
     headers: { "Content-Type": "application/json",
       Origin: "https://khras-test.sub.workers.dev",
       "CF-Connecting-IP": "1.2.3.4", ...headers },
-    body: JSON.stringify(body) });
+    body: JSON.stringify(Object.assign({username:"owner1",password:"owner-pass-1"},body)) });
 }
 let calls = [], delay = 0, mode = {};
 globalThis.fetch = async (url, opts = {}) => {

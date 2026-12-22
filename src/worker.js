@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122202; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122203; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -921,6 +921,13 @@ export class CallRoom {
       });
     }
 
+    if (url.pathname === "/owner-delete-room" && request.method === "POST") {
+      return this.withLock(async () => { await this.deleteRoomNow(); return json({ ok: true }); });
+    }
+    if (url.pathname === "/owner-room-info" && request.method === "GET") {
+      const settings = sanitizeSettings(await this.ctx.storage.get("settings"));
+      return json({ ok: true, peers: this.peers().length, pending: this.pendingList().length, settings });
+    }
     // --- احراز هویت و مجوز API (فقط Worker صدا می‌زند) ---
     if (url.pathname === "/api-auth" && request.method === "POST") {
       const parsed = await readJsonBody(request, 131072);
@@ -1200,6 +1207,35 @@ export class CallRoom {
         if (left > 0) this._unjoinedBySrc.set(reservedSrc, left);
         else this._unjoinedBySrc.delete(reservedSrc);
       }
+    }
+  }
+
+  async deleteRoomNow() {
+    // همه‌ی سوکت‌های این اتاق (حاضر، منتظر و در حال ورود) بسته می‌شوند تا
+    // کسی وسط حذف با وضعیت کهنه نماند؛ کد بعداً اتاق تازه‌ی تمیزی می‌سازد.
+    const all = [];
+    for (const sock of this.ctx.getWebSockets()) {
+      const a = sock.deserializeAttachment();
+      if (a && a.id && !this._closedHandled.has(a.id)) all.push({ ws: sock, att: a });
+    }
+    for (const peer of all) {
+      this._closedHandled.add(peer.att.id);
+      this._leftBroadcast.add(peer.att.id);
+      this.setAtt(peer.ws, Object.assign({}, peer.att, { token: null, tokenExp: 0 }));
+    }
+    for (const peer of all) {
+      if (peer.att.name !== null && !peer.att.pending && peer.att.media &&
+          peer.att.lastAccrue) {
+        await this.accrue(Math.max(0, (Date.now() - peer.att.lastAccrue) / 60000));
+      }
+      const closePromise = this.closeSfuTracks(peer.att);
+      if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
+      else await closePromise;
+    }
+    await this.resetRoomState();
+    for (const peer of all) {
+      this.send(peer.ws, { type: "room-deleted" });
+      try { peer.ws.close(4006, "room deleted"); } catch (e) {}
     }
   }
 
@@ -2122,32 +2158,7 @@ export class CallRoom {
             deleteRoomSigPayload(att.room, att.id, msg.deleteNonce, ts)));
         if (!sigOk) { this.send(ws, { type: "delete-bad" }); return; }
       }
-      // همه‌ی سوکت‌های این اتاق (حاضر، منتظر و در حال ورود) بسته می‌شوند تا
-      // کسی وسط حذف با وضعیت کهنه نماند؛ کد بعداً اتاق تازه‌ی تمیزی می‌سازد.
-      const all = [];
-      for (const sock of this.ctx.getWebSockets()) {
-        const a = sock.deserializeAttachment();
-        if (a && a.id && !this._closedHandled.has(a.id)) all.push({ ws: sock, att: a });
-      }
-      for (const peer of all) {
-        this._closedHandled.add(peer.att.id);
-        this._leftBroadcast.add(peer.att.id);
-        this.setAtt(peer.ws, Object.assign({}, peer.att, { token: null, tokenExp: 0 }));
-      }
-      for (const peer of all) {
-        if (peer.att.name !== null && !peer.att.pending && peer.att.media &&
-            peer.att.lastAccrue) {
-          await this.accrue(Math.max(0, (Date.now() - peer.att.lastAccrue) / 60000));
-        }
-        const closePromise = this.closeSfuTracks(peer.att);
-        if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
-        else await closePromise;
-      }
-      await this.resetRoomState();
-      for (const peer of all) {
-        this.send(peer.ws, { type: "room-deleted" });
-        try { peer.ws.close(4006, "room deleted"); } catch (e) {}
-      }
+      await this.deleteRoomNow();
       return;
     }
 
@@ -2690,6 +2701,10 @@ a{color:#ffb84d}
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
 <label for="name" data-t="nameL">نام ورکر</label>
 <input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
+<label for="ownerUser" data-t="ownerUserL">نام کاربری پنل مالک</label>
+<input id="ownerUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="owner">
+<label for="ownerPass" data-t="ownerPassL">رمز پنل مالک (حداقل ۸ نویسه)</label>
+<input id="ownerPass" type="password" autocomplete="new-password">
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
 <input id="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" data-t-ph="accountPh" placeholder="اختیاری">
 <button id="go" type="submit" data-t="go">بساز و راه بینداز</button>
@@ -2707,7 +2722,7 @@ lead:"ورکر تو بالا آمده؛ فقط مرکز تماس (SFU) و کلی
 tokenH:"<b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب، با این سه اجازه:",
 dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
 warn:"این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن به‌صورت secret روی همین ورکر خودت ذخیره می‌شود تا آپدیت بعدی فقط کلید مالک بخواهد و توکن تازه لازم نباشد؛ لاگ نمی‌شود و به هیچ‌کس داده نمی‌شود. هر وقت خواستی، در صفحه‌ی آپدیت دکمه‌ی «حذف توکن ذخیره‌شده» را بزن یا توکن را در داشبورد حذف کن. برای امنیت، انقضای توکن را بلند نگیر و کلید مالک را نگه دار.",
-tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",
+tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",ownerUserL:"نام کاربری پنل مالک",ownerPassL:"رمز پنل مالک (حداقل ۸ نویسه)",
 accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",go:"بساز و راه بینداز",
 alt:"راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.",
 working:"در حال ساختن… چند ثانیه طول می‌کشد.",
@@ -2717,7 +2732,7 @@ errs:{"bad-token-format":"شکل توکن درست نیست؛ دوباره کپ�
 "script-not-found":"ورکری با این نام در آن حساب پیدا نشد؛ نام ورکر را بررسی کن.","name-mismatch":"نام ورکر با نشانی این صفحه یکی نیست.",
 "bad-name":"نام ورکر معتبر نیست.","sfu-create-failed":"ساختن مرکز تماس ناموفق بود؛ اجازه‌ی Cloudflare Realtime را بررسی کن.",
 "secret-set-failed":"گذاشتن کلیدها روی ورکر ناموفق بود؛ ساخته‌شده‌ها پاک شدند، دوباره تلاش کن.",
-"rate-limited":"تلاش زیاد شد؛ چند دقیقه صبر کن.","setup-busy":"یک نصب دیگر در حال انجام است؛ کمی صبر کن.","bad-origin":"درخواست از مبدأ درست نیامد؛ صفحه را از نشانی خود ورکر باز کن.","bad-account":"شناسه‌ی حساب معتبر نیست (۳۲ نویسه‌ی هگز).","no-account":"توکن هیچ حسابی نمی‌بیند؛ اجازه‌ها را بررسی کن.","cf-error":"کلادفلر پاسخ نامنتظره داد؛ کمی بعد دوباره تلاش کن.","secret-set-failed-cleanup":"گذاشتن کلیدها ناموفق بود و پاک‌کردن ساخته‌شده‌ها هم کامل نشد؛ در داشبورد Realtime بررسی و حذفشان کن."},
+"bad-username":"نام کاربری پنل معتبر نیست (۳ تا ۳۲ نویسه‌ی انگلیسی/عدد).","weak-password":"رمز پنل حداقل ۸ نویسه باشد.","rate-limited":"تلاش زیاد شد؛ چند دقیقه صبر کن.","setup-busy":"یک نصب دیگر در حال انجام است؛ کمی صبر کن.","bad-origin":"درخواست از مبدأ درست نیامد؛ صفحه را از نشانی خود ورکر باز کن.","bad-account":"شناسه‌ی حساب معتبر نیست (۳۲ نویسه‌ی هگز).","no-account":"توکن هیچ حسابی نمی‌بیند؛ اجازه‌ها را بررسی کن.","cf-error":"کلادفلر پاسخ نامنتظره داد؛ کمی بعد دوباره تلاش کن.","secret-set-failed-cleanup":"گذاشتن کلیدها ناموفق بود و پاک‌کردن ساخته‌شده‌ها هم کامل نشد؛ در داشبورد Realtime بررسی و حذفشان کن."},
 accountPh:"اختیاری",openKhras:"باز کردن خراس",generic:"ناموفق بود؛ دوباره تلاش کن."},
 en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — setup",brand:"Khras",
 h1:'One step to your own <span class="amber">Khras</span>',
@@ -2725,7 +2740,7 @@ lead:"Your Worker is up; only the call center (SFU) and TURN key remain. This pa
 tokenH:"<b>1) Create a least-privilege token:</b> in the Cloudflare dashboard under API Tokens, make a new token scoped to this one account with these three permissions:",
 dashLink:"Create the token with these permissions pre-selected",
 warn:"Paste this token only here, on your own Worker — nowhere else. It is stored as a secret on this Worker of yours so future updates need only your owner key, not a fresh token; it is never logged or given to anyone. Any time you want, use \u201cDelete stored token\u201d on the update page or delete the token in the dashboard. Keep its expiry reasonable and keep your owner key safe.",
-tokenL:"2) Paste the token here",nameL:"Worker name",
+tokenL:"2) Paste the token here",nameL:"Worker name",ownerUserL:"Owner panel username",ownerPassL:"Owner panel password (min 8 chars)",
 accountL:"Account ID (only if the token covers several accounts)",go:"Create and start",
 alt:"Other install routes (Termux and script) are in the project README; they do the same job.",
 working:"Creating… this takes a few seconds.",
@@ -2735,7 +2750,7 @@ errs:{"bad-token-format":"That does not look like a token; copy it again.","toke
 "script-not-found":"No Worker with that name in that account; check the worker name.","name-mismatch":"Worker name does not match this page's address.",
 "bad-name":"Invalid worker name.","sfu-create-failed":"Creating the SFU app failed; check the Cloudflare Realtime permission.",
 "secret-set-failed":"Setting the keys on the Worker failed; created items were cleaned up, try again.",
-"rate-limited":"Too many attempts; wait a few minutes.","setup-busy":"Another setup is running; wait a moment.","bad-origin":"Wrong origin; open this page from your Worker URL.","bad-account":"Invalid account ID (32 hex characters).","no-account":"The token sees no account; check its permissions.","cf-error":"Cloudflare gave an unexpected answer; try again shortly.","secret-set-failed-cleanup":"Setting keys failed and cleanup was incomplete; check Realtime in the dashboard and delete the leftovers."},
+"bad-username":"Invalid panel username (3-32 letters/digits).","weak-password":"Panel password must be at least 8 characters.","rate-limited":"Too many attempts; wait a few minutes.","setup-busy":"Another setup is running; wait a moment.","bad-origin":"Wrong origin; open this page from your Worker URL.","bad-account":"Invalid account ID (32 hex characters).","no-account":"The token sees no account; check its permissions.","cf-error":"Cloudflare gave an unexpected answer; try again shortly.","secret-set-failed-cleanup":"Setting keys failed and cleanup was incomplete; check Realtime in the dashboard and delete the leftovers."},
 accountPh:"optional",openKhras:"Open Khras",generic:"It failed; please try again."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){
@@ -2763,7 +2778,10 @@ document.getElementById("setupForm").addEventListener("submit",async function(ev
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({token:token,
         name:document.getElementById("name").value.trim(),
+        username:document.getElementById("ownerUser").value.trim(),
+        password:document.getElementById("ownerPass").value,
         accountId:document.getElementById("account").value.trim()})});
+    document.getElementById("ownerPass").value="";
     var data=await res.json().catch(function(){return{};});
     if(res.ok&&data.ok){
       msg.className="ok";msg.textContent=t.done;
@@ -2878,6 +2896,10 @@ async function handleSetup(request, env, url) {
     ? parsed.body.name.trim() : hostLabel;
   if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
   if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
+  const ownerUser = typeof parsed.body.username === "string" ? parsed.body.username.trim() : "";
+  const ownerPass = typeof parsed.body.password === "string" ? parsed.body.password : "";
+  if (!OWNER_USER_RE.test(ownerUser)) return json({ ok: false, error: "bad-username" }, 400);
+  if (ownerPass.length < 8 || ownerPass.length > 128) return json({ ok: false, error: "weak-password" }, 400);
   const wantAccount = typeof parsed.body.accountId === "string"
     ? parsed.body.accountId.trim() : "";
   if (wantAccount && !SETUP_ACCOUNT_RE.test(wantAccount)) {
@@ -2975,6 +2997,8 @@ async function handleSetup(request, env, url) {
     }
     const ownerKey = generateOwnerKey();
     secrets.push(["OWNER_KEY_HASH", await ownerKeyHash(ownerKey)],
+      ["OWNER_USER", ownerUser], ["OWNER_PASS_HASH", await ownerPassRecord(ownerPass)],
+      ["WORKER_NAME", name],
       ["CF_API_TOKEN", token], ["CF_ACCOUNT_ID", accountId]);
     // SFU آخر گذاشته می‌شود: لحظه‌ی قفل‌شدن راه‌اندازی همان آخرین قدم است.
     secrets.push(["SFU_APP_ID", sfuId], ["SFU_APP_SECRET", sfuSecret]);
@@ -3159,7 +3183,7 @@ async function handleUpdateCheck(request, env) {
       SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim())),
     updateAvailable: !!src && parseKhrasVersion(src) > KHRAS_VERSION });
 }
-async function handleUpdate(request, env, url) {
+async function handleUpdate(request, env, url, ownerAuthed) {
   const origin = request.headers.get("Origin");
   if (!origin || origin !== url.origin) return json({ ok: false, error: "bad-origin" }, 403);
   const site = request.headers.get("Sec-Fetch-Site");
@@ -3192,7 +3216,7 @@ async function handleUpdate(request, env, url) {
   if (wantAccount && !SETUP_ACCOUNT_RE.test(wantAccount)) {
     return json({ ok: false, error: "bad-account" }, 400);
   }
-  const ownerState = await ownerKeyOk(env, parsed.body.ownerKey);
+  const ownerState = ownerAuthed ? true : await ownerKeyOk(env, parsed.body.ownerKey);
   if (ownerState === false) return json({ ok: false, error: "bad-owner-key" }, 403);
   // توکن ذخیره‌شده فقط با کلید مالک درست استفاده می‌شود؛ نصب قدیمیِ بی‌کلید
   // باید اول با توکن تازه مالکیت را ثابت کند.
@@ -3289,7 +3313,7 @@ async function handleUpdate(request, env, url) {
       ...(newOwnerKey ? { ownerKey: newOwnerKey } : {}) });
   } finally { updateInFlight = false; }
 }
-async function handleUpdateRevoke(request, env, url) {
+async function handleUpdateRevoke(request, env, url, ownerAuthed) {
   const origin = request.headers.get("Origin");
   if (!origin || origin !== url.origin) return json({ ok: false, error: "bad-origin" }, 403);
   const site = request.headers.get("Sec-Fetch-Site");
@@ -3302,7 +3326,7 @@ async function handleUpdateRevoke(request, env, url) {
   }
   const parsed = await readJsonBody(request, 4096);
   if (!parsed.ok) return json({ ok: false, error: "bad-body" }, parsed.status);
-  if ((await ownerKeyOk(env, parsed.body.ownerKey)) !== true) {
+  if (!ownerAuthed && (await ownerKeyOk(env, parsed.body.ownerKey)) !== true) {
     return json({ ok: false, error: "bad-owner-key" }, 403);
   }
   const token = env && typeof env.CF_API_TOKEN === "string" &&
@@ -3339,6 +3363,263 @@ function updatePage(url) {
       'value="' + hostLabel + '"' + (hostLabel ? " readonly" : "")),
     { headers: SETUP_HEADERS });
 }
+
+// --- پنل مالک /owner ---
+// ورود با نام کاربری+رمز (هش PBKDF2 نمک‌دار به‌صورت secret) یا کلید مالک
+// برای بازیابی. نشست کوکی httpOnly امضاشده است؛ تغییر رمز نشست‌ها را باطل می‌کند.
+const OWNER_USER_RE = /^[A-Za-z0-9_.-]{3,32}$/;
+async function ownerPassRecord(password) {
+  const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const key = await crypto.subtle.importKey("raw",
+    new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(salt), iterations: PW_PBKDF2_ITER }, key, 256);
+  return salt + ":" + bytesToHex(new Uint8Array(bits));
+}
+async function ownerPassOk(env, user, password) {
+  const storedUser = env && typeof env.OWNER_USER === "string" ? env.OWNER_USER.trim() : "";
+  const rec = env && typeof env.OWNER_PASS_HASH === "string" ? env.OWNER_PASS_HASH.trim() : "";
+  const m = /^([0-9a-f]{32}):([0-9a-f]{64})$/.exec(rec);
+  // کاربر ناشناخته هم همان هزینه‌ی PBKDF2 را می‌پردازد تا زمان پاسخ لو ندهد.
+  const salt = m ? m[1] : "00".repeat(16);
+  const key = await crypto.subtle.importKey("raw",
+    new TextEncoder().encode(String(password || "").slice(0, 128)), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(salt), iterations: PW_PBKDF2_ITER }, key, 256);
+  const hash = bytesToHex(new Uint8Array(bits));
+  return !!(m && storedUser && user === storedUser && timingSafeEqualHex(hash, m[2]));
+}
+async function ownerSessionSig(env, payload) {
+  const material = "khras-owner-session:" + (env.OWNER_KEY_HASH || "") + ":" + (env.OWNER_PASS_HASH || "");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(material),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return bytesToHex(new Uint8Array(sig));
+}
+async function makeOwnerSession(env) {
+  const exp = Date.now() + 2 * 60 * 60 * 1000;
+  const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const payload = exp + "." + nonce;
+  return payload + "." + await ownerSessionSig(env, payload);
+}
+async function ownerSessionOk(request, env) {
+  const cookie = request.headers.get("Cookie") || "";
+  const m = /(?:^|;\s*)khras_owner=([0-9]+\.[0-9a-f]{32}\.[0-9a-f]{64})(?:;|$)/.exec(cookie);
+  if (!m) return false;
+  const [exp, nonce, sig] = m[1].split(".");
+  if (!(Number(exp) > Date.now())) return false;
+  return timingSafeEqualHex(await ownerSessionSig(env, exp + "." + nonce), sig);
+}
+function ownerCookie(value, maxAge) {
+  return "khras_owner=" + value + "; Path=/; Max-Age=" + maxAge +
+    "; HttpOnly; Secure; SameSite=Strict";
+}
+function ownerOriginOk(request, url) {
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== url.origin) return false;
+  const site = request.headers.get("Sec-Fetch-Site");
+  return !site || site === "same-origin";
+}
+async function ownerJson(request) {
+  if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase()
+      !== "application/json") return null;
+  const parsed = await readJsonBody(request, 4096);
+  return parsed.ok ? parsed.body : null;
+}
+async function handleOwnerLogin(request, env, url) {
+  if (!ownerOriginOk(request, url)) return json({ ok: false, error: "bad-origin" }, 403);
+  if (!(await rateLimit(env, "ownerlogin:" + (await ipHash(request)), 5, 600000, true)) ||
+      !(await rateLimit(env, "ownerlogin:global", 30, 3600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const body = await ownerJson(request);
+  if (!body) return json({ ok: false, error: "bad-body" }, 400);
+  let ok = false;
+  if (typeof body.ownerKey === "string" && body.ownerKey.trim()) {
+    ok = (await ownerKeyOk(env, body.ownerKey)) === true;
+  } else if (typeof body.username === "string" && typeof body.password === "string") {
+    ok = await ownerPassOk(env, body.username.trim(), body.password);
+  }
+  if (!ok) return json({ ok: false, error: "bad-login" }, 403);
+  const res = json({ ok: true });
+  res.headers.set("Set-Cookie", ownerCookie(await makeOwnerSession(env), 7200));
+  return res;
+}
+async function ownerUsage(env) {
+  try {
+    const stub = env.ROOMS.get(env.ROOMS.idFromName("__usage__"));
+    const res = await stub.fetch("https://internal/usage-get");
+    const data = await res.json();
+    const minutes = Math.max(0, Number(data.minutes) || 0);
+    return { minutes: Math.round(minutes), capMinutes: USAGE_CAP_MINUTES,
+      estGb: Math.round(minutes * USAGE_MB_PER_MINUTE / 1000 * 10) / 10, capGb: USAGE_CAP_GB,
+      percent: Math.min(100, Math.round(minutes / USAGE_CAP_MINUTES * 1000) / 10) };
+  } catch (e) { return null; }
+}
+async function handleOwnerStatus(request, env, url) {
+  if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+  if (!(await rateLimit(env, "ownerstatus:" + (await ipHash(request)), 60, 600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const room = typeof url.searchParams.get("room") === "string" ? url.searchParams.get("room") : "";
+  let roomInfo = null;
+  if (ROOM_RE.test(room)) {
+    try {
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
+      const res = await stub.fetch("https://internal/owner-room-info");
+      if (res.ok) roomInfo = await res.json();
+    } catch (e) {}
+  }
+  return json({ ok: true, version: KHRAS_VERSION,
+    username: env.OWNER_USER || null, hasPassword: !!env.OWNER_PASS_HASH,
+    storedToken: !!(env.CF_API_TOKEN && SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim())),
+    turn: !!(env.TURN_KEY_ID && env.TURN_KEY_SECRET),
+    usage: await ownerUsage(env), defaults: DEFAULT_SETTINGS, room: roomInfo });
+}
+async function putOwnerSecrets(env, url, pairs) {
+  const token = env.CF_API_TOKEN && SETUP_TOKEN_RE.test(env.CF_API_TOKEN.trim())
+    ? env.CF_API_TOKEN.trim() : "";
+  const accountId = env.CF_ACCOUNT_ID && SETUP_ACCOUNT_RE.test(env.CF_ACCOUNT_ID.trim())
+    ? env.CF_ACCOUNT_ID.trim() : "";
+  const hostLabel = url.hostname.endsWith(".workers.dev")
+    ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
+  const name = hostLabel || (env.WORKER_NAME && SETUP_NAME_RE.test(env.WORKER_NAME) ? env.WORKER_NAME : "");
+  if (!token || !accountId || !name) return false;
+  for (const [secretName, secretText] of pairs) {
+    const put = await cfApi(token, "PUT", "/accounts/" + accountId +
+      "/workers/scripts/" + encodeURIComponent(name) + "/secrets",
+      { name: secretName, text: secretText, type: "secret_text" });
+    if (!put.ok) return false;
+  }
+  return true;
+}
+async function handleOwnerPassword(request, env, url) {
+  if (!ownerOriginOk(request, url)) return json({ ok: false, error: "bad-origin" }, 403);
+  if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+  if (!(await rateLimit(env, "ownerpw:" + (await ipHash(request)), 5, 600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const body = await ownerJson(request);
+  if (!body) return json({ ok: false, error: "bad-body" }, 400);
+  const username = typeof body.username === "string" && body.username.trim()
+    ? body.username.trim() : (env.OWNER_USER || "");
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!OWNER_USER_RE.test(username)) return json({ ok: false, error: "bad-username" }, 400);
+  if (password.length < 8 || password.length > 128) {
+    return json({ ok: false, error: "weak-password" }, 400);
+  }
+  const ok = await putOwnerSecrets(env, url,
+    [["OWNER_USER", username], ["OWNER_PASS_HASH", await ownerPassRecord(password)]]);
+  if (!ok) return json({ ok: false, error: "no-stored-token" }, 400);
+  const res = json({ ok: true, username });
+  res.headers.set("Set-Cookie", ownerCookie("", 0)); // نشست‌های قبلی باطل
+  return res;
+}
+async function handleOwnerDeleteRoom(request, env, url) {
+  if (!ownerOriginOk(request, url)) return json({ ok: false, error: "bad-origin" }, 403);
+  if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+  if (!(await rateLimit(env, "ownerdel:" + (await ipHash(request)), 10, 600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const body = await ownerJson(request);
+  const room = body && typeof body.room === "string" ? body.room.trim() : "";
+  if (!ROOM_RE.test(room)) return json({ ok: false, error: "bad-room" }, 400);
+  const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
+  const res = await stub.fetch("https://internal/owner-delete-room", { method: "POST" });
+  return json({ ok: res.ok, room }, res.ok ? 200 : 502);
+}
+const OWNER_PAGE = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>خراس — پنل مالک</title><style>
+@font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Regular.woff2) format("woff2");font-weight:400}
+@font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Bold.woff2) format("woff2");font-weight:700}
+*{box-sizing:border-box}html[lang=en] body{font-family:system-ui,sans-serif}
+body{margin:0;background:#000;color:#f5f5f5;font-family:Vazirmatn,Tahoma,sans-serif;line-height:1.9}
+main{max-width:640px;margin:0 auto;padding:28px 18px 48px}h1{font-size:26px}h1 .amber{color:#ffb84d}
+.card{background:#111;border:1px solid #2a2a2a;border-radius:20px;padding:20px;margin-top:18px}
+label{display:block;font-weight:700;margin:14px 0 6px}
+input{width:100%;background:#000;border:1px solid #3a3a3a;border-radius:12px;color:#f5f5f5;padding:12px;font:inherit;direction:ltr;text-align:left}
+button{width:100%;margin-top:14px;background:#ffb84d;color:#000;border:0;border-radius:14px;padding:13px;font:inherit;font-weight:700;cursor:pointer}
+button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.danger{background:none;border:1px solid #7a3a3a;color:#ff8a80}
+.lang{width:auto;padding:6px 16px;border-radius:999px;background:none;border:1px solid #3a3a3a;color:#f5f5f5;margin:0}
+.top{display:flex;justify-content:space-between;align-items:center}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #222;padding:6px 0}
+#msg{min-height:28px;margin-top:12px}#msg.err{color:#ff8a80}#msg.ok{color:#9be29b}a{color:#ffb84d}.bar{height:10px;background:#222;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:#ffb84d}
+</style></head><body><main>
+<div class="top"><strong data-t="brand">خراس</strong><button class="lang" id="langBtn" type="button">English</button></div>
+<h1 data-t="h1">پنل <span class="amber">مالک</span></h1>
+<form class="card" id="loginForm">
+<label data-t="userL" for="username">نام کاربری</label><input id="username" autocomplete="username" autocapitalize="none">
+<label data-t="passL" for="password">رمز</label><input id="password" type="password" autocomplete="current-password">
+<button data-t="login" type="submit">ورود</button>
+<label data-t="recoverL" for="ownerKey">یا کلید مالک (بازیابی)</label><input id="ownerKey" type="password" placeholder="khras-owner-...">
+<button class="ghost" data-t="recover" id="recoverBtn" type="button">ورود با کلید مالک</button>
+</form>
+<section class="card" id="dash" hidden>
+<div class="row"><span data-t="version">نسخه</span><b id="version">…</b></div>
+<div class="row"><span data-t="latest">آخرین نسخه</span><b id="latest">…</b></div>
+<div class="row"><span data-t="storedToken">توکن ذخیره‌شده</span><b id="storedToken">…</b></div>
+<div class="row"><span data-t="turn">TURN</span><b id="turn">…</b></div>
+<div class="row"><span data-t="usage">مصرف این ماه</span><b id="usage">…</b></div>
+<div class="bar"><i id="usageBar" style="width:0%"></i></div>
+<p data-t="roomSummary">کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.</p>
+<button id="updateBtn" data-t="update">آپدیت خراس</button>
+<button class="danger" id="revokeBtn" data-t="revoke">حذف توکن ذخیره‌شده</button>
+<label data-t="roomL" for="room">کد اتاق برای بررسی/حذف</label><input id="room" autocapitalize="characters">
+<button class="ghost" id="roomBtn" data-t="roomCheck">بررسی اتاق</button>
+<div id="roomInfo"></div>
+<button class="danger" id="deleteRoomBtn" data-t="deleteRoom">حذف این اتاق برای همه</button>
+<label data-t="newUserL" for="newUser">نام کاربری تازه</label><input id="newUser" autocapitalize="none">
+<label data-t="newPassL" for="newPass">رمز تازه (حداقل ۸ نویسه)</label><input id="newPass" type="password" autocomplete="new-password">
+<button class="ghost" id="pwBtn" data-t="changePw">تغییر نام کاربری/رمز</button>
+<button class="ghost" id="logoutBtn" data-t="logout">خروج</button>
+<p><a href="/" data-t="open">باز کردن خراس</a> · <a href="/update" data-t="updatePage">صفحه‌ی آپدیت</a></p>
+</section><div id="msg" role="status" aria-live="polite"></div>
+</main><script>
+var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید"},
+en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval"}};
+var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
+function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;document.getElementById("langBtn").textContent=t.btn;
+document.querySelectorAll("[data-t]").forEach(function(el){el.innerHTML=t[el.getAttribute("data-t")];});try{localStorage.setItem("khras-lang",lang)}catch(e){}}
+document.getElementById("langBtn").addEventListener("click",function(){lang=lang==="fa"?"en":"fa";apply();});apply();
+var msg=document.getElementById("msg");
+function say(x,ok){msg.textContent=x;msg.className=ok?"ok":"err";}
+async function post(path,body){var r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+return {r:r,d:await r.json().catch(function(){return{};})};}
+async function status(room){var r=await fetch("/api/owner/status"+(room?"?room="+encodeURIComponent(room):""),{cache:"no-store"});
+if(!r.ok)return false;var d=await r.json(),t=T[lang];
+document.getElementById("loginForm").hidden=true;document.getElementById("dash").hidden=false;
+document.getElementById("version").textContent=d.version;
+document.getElementById("storedToken").textContent=d.storedToken?t.yes:t.no;
+document.getElementById("turn").textContent=d.turn?t.yes:t.no;
+if(d.username)document.getElementById("newUser").value=d.username;
+if(d.usage){document.getElementById("usage").textContent=d.usage.minutes+" / "+d.usage.capMinutes+" ("+d.usage.percent+"%)";
+document.getElementById("usageBar").style.width=d.usage.percent+"%";}
+if(d.room)document.getElementById("roomInfo").textContent=d.room.peers+" "+t.people+" · "+d.room.pending+" "+t.pending+" · "+JSON.stringify(d.room.settings);
+fetch("/api/update/check",{cache:"no-store"}).then(function(x){return x.json();}).then(function(c){
+if(c.latest)document.getElementById("latest").textContent=c.latest;}).catch(function(){});
+return true;}
+status();
+document.getElementById("loginForm").addEventListener("submit",async function(ev){ev.preventDefault();
+var x=await post("/api/owner/login",{username:document.getElementById("username").value.trim(),password:document.getElementById("password").value});
+document.getElementById("password").value="";
+if(x.d.ok)status();else say(x.r.status===429?T[lang].locked:T[lang].bad);});
+document.getElementById("recoverBtn").addEventListener("click",async function(){
+var x=await post("/api/owner/login",{ownerKey:document.getElementById("ownerKey").value.trim()});
+document.getElementById("ownerKey").value="";
+if(x.d.ok)status();else say(x.r.status===429?T[lang].locked:T[lang].bad);});
+document.getElementById("logoutBtn").addEventListener("click",async function(){await post("/api/owner/logout");location.reload();});
+document.getElementById("updateBtn").addEventListener("click",async function(){var x=await post("/api/owner/update",{});say(x.d.ok?T[lang].done:(x.d.error||T[lang].bad),x.d.ok);status();});
+document.getElementById("revokeBtn").addEventListener("click",async function(){if(!confirm(T[lang].confirmRevoke))return;
+var x=await post("/api/owner/revoke-token",{});say(x.d.ok?T[lang].done:(x.d.error||T[lang].bad),x.d.ok);status();});
+document.getElementById("roomBtn").addEventListener("click",function(){status(document.getElementById("room").value.trim());});
+document.getElementById("deleteRoomBtn").addEventListener("click",async function(){if(!confirm(T[lang].confirmDel))return;
+var x=await post("/api/owner/delete-room",{room:document.getElementById("room").value.trim()});say(x.d.ok?T[lang].done:(x.d.error||T[lang].bad),x.d.ok);});
+document.getElementById("pwBtn").addEventListener("click",async function(){
+var x=await post("/api/owner/password",{username:document.getElementById("newUser").value.trim(),password:document.getElementById("newPass").value});
+document.getElementById("newPass").value="";
+if(x.d.ok){say(T[lang].pwDone,true);setTimeout(function(){location.reload();},1200);}else say(x.d.error||T[lang].bad);});
+</script></body></html>`;
+function ownerPage() { return new Response(OWNER_PAGE, { headers: SETUP_HEADERS }); }
+
 
 const SETUP_HEADERS = {
   "Content-Security-Policy":
@@ -3388,6 +3669,32 @@ export default {
     }
     if ((request.method === "GET" || request.method === "HEAD") &&
         url.pathname === "/update") return updatePage(url);
+    if ((request.method === "GET" || request.method === "HEAD") &&
+        url.pathname === "/owner") return ownerPage();
+    if (url.pathname === "/api/owner/login" && request.method === "POST") {
+      return handleOwnerLogin(request, env, url);
+    }
+    if (url.pathname === "/api/owner/logout" && request.method === "POST") {
+      if (!ownerOriginOk(request, url)) return json({ ok: false, error: "bad-origin" }, 403);
+      const res = json({ ok: true }); res.headers.set("Set-Cookie", ownerCookie("", 0)); return res;
+    }
+    if (url.pathname === "/api/owner/status" && request.method === "GET") {
+      return handleOwnerStatus(request, env, url);
+    }
+    if (url.pathname === "/api/owner/password" && request.method === "POST") {
+      return handleOwnerPassword(request, env, url);
+    }
+    if (url.pathname === "/api/owner/delete-room" && request.method === "POST") {
+      return handleOwnerDeleteRoom(request, env, url);
+    }
+    if (url.pathname === "/api/owner/update" && request.method === "POST") {
+      if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+      return handleUpdate(request, env, url, true);
+    }
+    if (url.pathname === "/api/owner/revoke-token" && request.method === "POST") {
+      if (!(await ownerSessionOk(request, env))) return json({ ok: false, error: "unauthorized" }, 401);
+      return handleUpdateRevoke(request, env, url, true);
+    }
     if (url.pathname === "/api/update/check" && request.method === "GET") {
       return handleUpdateCheck(request, env);
     }
@@ -4045,6 +4352,7 @@ const PAGE = `<!doctype html>
       <button id="hostSettingsBtn" hidden><span data-i18n="roomSettings">تنظیمات اتاق</span><span class="st" id="hostSettingsState"></span></button>
       <button id="moreNewRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button>
       <a id="moreUpdateBtn" class="updateEntry" href="/update" hidden><span data-i18n="updateKhras">آپدیت خراس</span></a>
+      <a id="moreOwnerBtn" class="updateEntry" href="/owner" hidden><span data-i18n="ownerPanel">پنل مالک</span></a>
       <button id="deleteRoomBtn" class="danger" hidden><span data-i18n="deleteRoom">پایان و حذف اتاق برای همه</span></button>
     </div>
     <div class="sectLabel" data-i18n="people">شرکت‌کننده‌ها</div>
@@ -4077,6 +4385,7 @@ const PAGE = `<!doctype html>
         <span class="ctl"><button type="button" id="maxMinus" data-i18n-aria="maxMinus" aria-label="کم‌کردن حداکثر نفرات">−</button><b id="maxVal">8</b><button type="button" id="maxPlus" data-i18n-aria="maxPlus" aria-label="زیادکردن حداکثر نفرات">+</button></span>
       </div>
       <a id="settingsUpdateBtn" class="updateEntry" href="/update"><span data-i18n="updateKhras">آپدیت خراس</span></a>
+      <a id="settingsOwnerBtn" class="updateEntry" href="/owner"><span data-i18n="ownerPanel">پنل مالک</span></a>
       <button id="closeSettingsBtn" class="ghost"><span data-i18n="close">بستن</span></button>
     </div>
   </div>
@@ -4281,7 +4590,7 @@ var STRINGS = {
     plainChatBadge: "⚠️ بدون رمزنگاری",
     passwordChangedPending: "رمز اتاق عوض شد؛ با رمز تازه دوباره وارد شو.",
     qrFailed: "کیو‌آر برای این لینک ساخته نشد؛ لینک یا کد را بفرست.",
-    newRoom: "اتاق تازه بساز", updateKhras: "آپدیت خراس", deleteRoom: "پایان و حذف اتاق برای همه",
+    newRoom: "اتاق تازه بساز", updateKhras: "آپدیت خراس", ownerPanel: "پنل مالک", deleteRoom: "پایان و حذف اتاق برای همه",
     deleteRoomTitle: "حذف اتاق؟",
     deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.",
     deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
@@ -4415,7 +4724,7 @@ var STRINGS = {
     plainChatBadge: "⚠️ unencrypted",
     passwordChangedPending: "The room password changed; rejoin with the new password.",
     qrFailed: "QR could not be made for this link; send the link or code instead.",
-    newRoom: "Create a new room", updateKhras: "Update Khras", deleteRoom: "End and delete room for everyone",
+    newRoom: "Create a new room", updateKhras: "Update Khras", ownerPanel: "Owner panel", deleteRoom: "End and delete room for everyone",
     deleteRoomTitle: "Delete this room?",
     deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code can later start a fresh, clean room.",
     deleteCancel: "No, go back", deleteConfirm: "Yes, delete for everyone",
@@ -5421,7 +5730,7 @@ function syncMore() {
   $("lockState").textContent = roomLocked ? t("on") : t("off");
   $("hostSettingsBtn").hidden = !isHost;
   $("deleteRoomBtn").hidden = !isHost;
-  $("moreUpdateBtn").hidden = !isHost;
+  $("moreUpdateBtn").hidden = !isHost; var _ob=$("moreOwnerBtn"); if(_ob)_ob.hidden=!isHost;
   $("hostSettingsState").textContent =
     t("maxPeople") + ": " + (roomSettings ? roomSettings.maxPeers : 8);
   $("moreHint").textContent = isHost ? t("youAreHost") : "";

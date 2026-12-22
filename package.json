@@ -6,7 +6,7 @@
   "scripts": {
     "deploy": "npx wrangler deploy",
     "setup": "./setup.sh",
-    "test": "node test/bot.mjs && node test/e2ee.mjs && node test/identity.mjs && node test/crypto-attacks.mjs && node test/password.mjs && node test/host-settings.mjs && node test/sfu.mjs && node test/claude-fixes.mjs && node test/audit.mjs && node test/delete-room.mjs && node test/server-attacks.mjs && node test/ux-a11y.mjs && node test/setup.mjs && node test/update.mjs && node test/install-attacks.mjs && ./setup.sh --self-test && ./setup-full.sh --self-test"
+    "test": "node test/bot.mjs && node test/e2ee.mjs && node test/identity.mjs && node test/crypto-attacks.mjs && node test/password.mjs && node test/host-settings.mjs && node test/sfu.mjs && node test/claude-fixes.mjs && node test/audit.mjs && node test/delete-room.mjs && node test/server-attacks.mjs && node test/ux-a11y.mjs && node test/setup.mjs && node test/update.mjs && node test/owner.mjs && node test/install-attacks.mjs && ./setup.sh --self-test && ./setup-full.sh --self-test"
   },
   "type": "module",
   "engines": {

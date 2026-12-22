@@ -55,7 +55,7 @@ function setupReq(body, headers = {}) {
     headers: Object.assign({ "Content-Type": "application/json",
       Origin: "https://khras-test.sub.workers.dev",
       "CF-Connecting-IP": "1.2.3.4" }, headers),
-    body: JSON.stringify(body),
+    body: JSON.stringify(Object.assign({username:"owner1",password:"owner-pass-1"},body)),
   });
 }
 
@@ -120,7 +120,7 @@ function setupReq(body, headers = {}) {
     .map((c) => c.body.name);
   check("secrets set TURN first, token stored, SFU last",
     JSON.stringify(secretNames) ===
-    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "CF_API_TOKEN", "CF_ACCOUNT_ID", "SFU_APP_ID", "SFU_APP_SECRET"]));
+    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "OWNER_USER", "OWNER_PASS_HASH", "WORKER_NAME", "CF_API_TOKEN", "CF_ACCOUNT_ID", "SFU_APP_ID", "SFU_APP_SECRET"]));
   check("owner key shown once at setup", typeof data.ownerKey === "string" && data.ownerKey.startsWith("khras-owner-"));
   check("all CF calls carry the pasted token only",
     calls.every((c) => c.auth === "Bearer " + TOKEN));
