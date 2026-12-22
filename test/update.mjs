@@ -5,6 +5,7 @@ let passed=0,failed=0;
 const check=(n,ok)=>{console.log((ok?"PASS ":"FAIL ")+n);ok?passed++:failed++;};
 const src=fs.readFileSync(new URL("../src/worker.js",import.meta.url),"utf8");
 check("update code never logs",!/handleUpdate[\s\S]*?console\./.test(src.slice(src.indexOf("async function handleUpdate"),src.indexOf("const SETUP_HEADERS"))));
+check("visible update entry in settings + host More fa/en",src.includes('id="settingsUpdateBtn"')&&src.includes('id="moreUpdateBtn"')&&src.includes('href="/update"')&&src.includes('updateKhras: "آپدیت خراس"')&&src.includes('updateKhras: "Update Khras"')&&src.includes('$("moreUpdateBtn").hidden = !isHost'));
 check("fixed source url",src.includes("https://raw.githubusercontent.com/SPARKY-CR/khras/main/src/worker.js"));
 const ACC="a".repeat(32);
 const env={SFU_APP_ID:"x",SFU_APP_SECRET:"y",ROOMS:{idFromName:n=>n,get:()=>({fetch:async()=>Response.json({ok:true})})}};

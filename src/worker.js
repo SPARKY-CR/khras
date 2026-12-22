@@ -3959,6 +3959,7 @@ const PAGE = `<!doctype html>
       <button id="lockBtn" hidden><span data-i18n="lockRoom">قفل اتاق</span><span class="st" id="lockState"></span></button>
       <button id="hostSettingsBtn" hidden><span data-i18n="roomSettings">تنظیمات اتاق</span><span class="st" id="hostSettingsState"></span></button>
       <button id="moreNewRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button>
+      <a id="moreUpdateBtn" class="updateEntry" href="/update" hidden><span data-i18n="updateKhras">آپدیت خراس</span></a>
       <button id="deleteRoomBtn" class="danger" hidden><span data-i18n="deleteRoom">پایان و حذف اتاق برای همه</span></button>
     </div>
     <div class="sectLabel" data-i18n="people">شرکت‌کننده‌ها</div>
@@ -3990,6 +3991,7 @@ const PAGE = `<!doctype html>
       <div class="stepper"><span data-i18n="maxPeople">حداکثر نفرات</span>
         <span class="ctl"><button type="button" id="maxMinus" data-i18n-aria="maxMinus" aria-label="کم‌کردن حداکثر نفرات">−</button><b id="maxVal">8</b><button type="button" id="maxPlus" data-i18n-aria="maxPlus" aria-label="زیادکردن حداکثر نفرات">+</button></span>
       </div>
+      <a id="settingsUpdateBtn" class="updateEntry" href="/update"><span data-i18n="updateKhras">آپدیت خراس</span></a>
       <button id="closeSettingsBtn" class="ghost"><span data-i18n="close">بستن</span></button>
     </div>
   </div>
@@ -4194,7 +4196,7 @@ var STRINGS = {
     plainChatBadge: "⚠️ بدون رمزنگاری",
     passwordChangedPending: "رمز اتاق عوض شد؛ با رمز تازه دوباره وارد شو.",
     qrFailed: "کیو‌آر برای این لینک ساخته نشد؛ لینک یا کد را بفرست.",
-    newRoom: "اتاق تازه بساز", deleteRoom: "پایان و حذف اتاق برای همه",
+    newRoom: "اتاق تازه بساز", updateKhras: "آپدیت خراس", deleteRoom: "پایان و حذف اتاق برای همه",
     deleteRoomTitle: "حذف اتاق؟",
     deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.",
     deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
@@ -4328,7 +4330,7 @@ var STRINGS = {
     plainChatBadge: "⚠️ unencrypted",
     passwordChangedPending: "The room password changed; rejoin with the new password.",
     qrFailed: "QR could not be made for this link; send the link or code instead.",
-    newRoom: "Create a new room", deleteRoom: "End and delete room for everyone",
+    newRoom: "Create a new room", updateKhras: "Update Khras", deleteRoom: "End and delete room for everyone",
     deleteRoomTitle: "Delete this room?",
     deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code can later start a fresh, clean room.",
     deleteCancel: "No, go back", deleteConfirm: "Yes, delete for everyone",
@@ -5334,6 +5336,7 @@ function syncMore() {
   $("lockState").textContent = roomLocked ? t("on") : t("off");
   $("hostSettingsBtn").hidden = !isHost;
   $("deleteRoomBtn").hidden = !isHost;
+  $("moreUpdateBtn").hidden = !isHost;
   $("hostSettingsState").textContent =
     t("maxPeople") + ": " + (roomSettings ? roomSettings.maxPeers : 8);
   $("moreHint").textContent = isHost ? t("youAreHost") : "";
@@ -7749,7 +7752,10 @@ const APP_CSS = `
              font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   .codeLabel { color:var(--mist); font-size:12.5px; margin-bottom:16px; }
   .actions { display:flex; flex-direction:column; gap:9px; }
-  .actions button[hidden] { display:none; }
+  .actions button[hidden], .actions a[hidden] { display:none; }
+  .actions a.updateEntry { display:flex; align-items:center; justify-content:center; gap:9px;
+    background:rgba(255,184,77,.12); color:var(--amber); border:1px solid rgba(255,184,77,.55);
+    border-radius:14px; padding:13px 16px; font:inherit; font-weight:700; text-decoration:none; min-height:48px; }
   .actions button { display:flex; align-items:center; justify-content:center; gap:9px;
               width:100%; padding:14px; border-radius:16px; font-size:15px; font-weight:700;
               background:#181818; border:1px solid var(--line); }

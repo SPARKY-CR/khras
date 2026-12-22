@@ -83,7 +83,7 @@ rm -f "$f"; trap - EXIT
 
 بعد از دیپلوی اول، عوض‌کردن هر secret با `npx wrangler secret put <NAME>` انجام می‌شود (مقدار را با ورودی مخفی می‌خواهد).
 
-**آپدیت آسان:** نشانی ورکرتان را با `/update` باز کنید (مثلاً `https://khras.<subdomain>.workers.dev/update`). صفحه نسخه‌ی فعلی و آخرین نسخه را نشان می‌دهد؛ با همان توکن کم‌اجازه‌ی نصب، فقط روی ورکر خودتان، خراس آخرین `src/worker.js` را از ریپوی رسمی می‌گیرد و خودش را دوباره دیپلوی می‌کند. secretها و Durable Object و اتاق‌ها می‌مانند. توکن ذخیره و لاگ نمی‌شود و بعد از آپدیت باید در داشبورد حذف شود. آپدیت علاوه بر توکن، «کلید مالک» می‌خواهد که هنگام نصب فقط یک بار نشان داده می‌شود و فقط هش آن روی ورکر می‌ماند؛ نصب‌های قدیمی در اولین آپدیت کلید مالک می‌گیرند و همان یک بار نشان داده می‌شود. اگر همین حالا آخرین نسخه باشید، چیزی دیپلوی نمی‌شود.
+**آپدیت آسان:** در تنظیمات اتاق یا منوی «بیشتر» میزبان دکمه‌ی «آپدیت خراس» را بزنید، یا نشانی ورکرتان را با `/update` باز کنید (مثلاً `https://khras.<subdomain>.workers.dev/update`). صفحه نسخه‌ی فعلی و آخرین نسخه را نشان می‌دهد؛ با همان توکن کم‌اجازه‌ی نصب (لینک تمپلیت آماده روی همان صفحه هست)، فقط روی ورکر خودتان، خراس آخرین `src/worker.js` را از ریپوی رسمی می‌گیرد و خودش را دوباره دیپلوی می‌کند. secretها و Durable Object و اتاق‌ها می‌مانند. توکن ذخیره و لاگ نمی‌شود و بعد از آپدیت باید در داشبورد حذف شود. آپدیت علاوه بر توکن، «کلید مالک» می‌خواهد که هنگام نصب فقط یک بار نشان داده می‌شود و فقط هش آن روی ورکر می‌ماند؛ نصب‌های قدیمی در اولین آپدیت کلید مالک می‌گیرند و همان یک بار نشان داده می‌شود. اگر همین حالا آخرین نسخه باشید، چیزی دیپلوی نمی‌شود.
 
 ### تست
 
@@ -221,7 +221,7 @@ rm -f "$f"; trap - EXIT
 
 After the first deploy, change any secret with `npx wrangler secret put <NAME>` (it prompts with hidden input).
 
-**Easy update:** open your Worker URL with `/update` (for example `https://khras.<subdomain>.workers.dev/update`). The page shows the current and latest versions; with the same least-privilege token as setup, pasted only on your own Worker, Khras fetches the latest `src/worker.js` from the official repo and redeploys itself. Secrets, the Durable Object and rooms stay. The token is never stored or logged; delete it in the dashboard after updating. Updating also requires the owner key shown only once at setup (only its hash stays on the Worker); older installs get an owner key on their first update, shown that once. If you are already on the latest version, nothing is deployed.
+**Easy update:** tap “Update Khras” in room settings or the host More menu, or open your Worker URL with `/update` (for example `https://khras.<subdomain>.workers.dev/update`). The page shows the current and latest versions; with the same least-privilege token as setup (the ready token-template link is on that page), pasted only on your own Worker, Khras fetches the latest `src/worker.js` from the official repo and redeploys itself. Secrets, the Durable Object and rooms stay. The token is never stored or logged; delete it in the dashboard after updating. Updating also requires the owner key shown only once at setup (only its hash stays on the Worker); older installs get an owner key on their first update, shown that once. If you are already on the latest version, nothing is deployed.
 
 ### Test
 
