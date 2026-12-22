@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122207; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122208; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -4669,6 +4669,7 @@ var STRINGS = {
     waiting: "منتظر بقیه‌ایم؛ لینک اتاق رو بفرست", inviteFriends: "دعوت از دوستان",
     inCall: "{n} نفر در تماس", waitingShort: "منتظر بقیه‌ایم؛ لینک رو بفرست",
     connFailed: "اتصال به مرکز تماس برقرار نشد؛ اینترنت رو چک کن و صفحه رو تازه کن.",
+    mediaNotArriving: "صدا و تصویر طرف مقابل نمی‌رسه؛ فیلترشکن رو خاموش کن یا صفحه رو تازه کن.",
     reconnecting: "اتصال قطع شد؛ دارم دوباره وصل می‌شم…", reconnected: "دوباره وصل شدی.",
     peerFailed: "گرفتن صدا و تصویر {name} نشد؛ شاید دوباره تلاش کنیم.",
     camWord: "دوربین", micWord: "میکروفون",
@@ -4803,6 +4804,7 @@ var STRINGS = {
     waiting: "Waiting for the others — send them the room link", inviteFriends: "Invite friends",
     inCall: "{n} people in the call", waitingShort: "Waiting for the others — send the link",
     connFailed: "Could not connect to the call center; check your internet and refresh the page.",
+    mediaNotArriving: "Their audio and video are not arriving; turn off any VPN or refresh the page.",
     reconnecting: "Connection lost; reconnecting…", reconnected: "You are reconnected.",
     peerFailed: "Could not get {name}'s audio and video; we may try again.",
     camWord: "camera", micWord: "microphone",
@@ -5142,7 +5144,7 @@ if ("serviceWorker" in navigator) {
 var ws = null, myId = null, myToken = null, myName = "", myJoinedAt = 0;
 var localStream = null, localEmpty = null, localVideo = null, localTile = null;
 var screenStream = null, screenTile = null;
-var pc = null, sessionId = null;
+var pc = null, sessionId = null, hasTurnIce = false, iceDisconnectTimer = null;
 var peers = new Map();
 var midOwner = new Map();
 var senders = {};
@@ -5640,6 +5642,20 @@ setInterval(function () {
     a.tile.classList.toggle("speaking", rms > 0.045);
   });
 }, 220);
+function playRemoteVideo(video) {
+  if (!video) return;
+  var p = video.play();
+  if (p && p.catch) p.catch(function () {
+    // پخش خودکار روی گوشی ممکن است رد شود؛ با اولین لمس کاربر دوباره
+    // تلاش می‌کنیم تا صدا/تصویرِ رسیده سیاه و ساکت نماند.
+    var retry = function () {
+      document.removeEventListener("pointerdown", retry);
+      var p2 = video.play();
+      if (p2 && p2.catch) p2.catch(function () {});
+    };
+    document.addEventListener("pointerdown", retry);
+  });
+}
 function waitIceGathering() {
   if (!pc || pc.iceGatheringState === "complete") return Promise.resolve();
   return new Promise(function (resolve) {
@@ -5654,20 +5670,30 @@ function waitIceGathering() {
     };
     var check = function () { if (pc && pc.iceGatheringState === "complete") done(); };
     var onCand = function (e) {
-      // به محض رسیدن کاندیدای عمومی/رله، کمی صبر و بعد ادامه؛ منتظر کامل شدن نمی‌مانیم.
-      if (e.candidate && / typ (srflx|relay) /.test(e.candidate.candidate)) {
+      if (!e.candidate) return;
+      // trickle نداریم؛ هر کاندیدایی که در SDP نباشد برای همیشه از دست
+      // می‌رود. وقتی TURN داریم، پیشنهاد/پاسخ فقط بعد از رسیدن کاندیدای
+      // relay فرستاده می‌شود؛ وگرنه روی شبکه‌ی فیلتر/CGNAT مسیر srflx
+      // می‌میرد و هیچ راه جایگزینی در SDP نیست و صدا/تصویر نمی‌رسد.
+      if (/ typ relay /.test(e.candidate.candidate)) {
+        setTimeout(done, 300);
+      } else if (!hasTurnIce && / typ srflx /.test(e.candidate.candidate)) {
         setTimeout(done, 400);
       }
     };
     pc.addEventListener("icegatheringstatechange", check);
     pc.addEventListener("icecandidate", onCand);
-    setTimeout(done, 4000);
+    setTimeout(done, hasTurnIce ? 6000 : 4000);
   });
 }
 async function startSfu(existingPeers) {
   // قانون حریم لابی: تا ورود به اتاق کامل نشده، هیچ session/trackی ساخته یا اعلام نمی‌شود.
   if (!joinedRoom) throw new Error("not-joined");
   var ice = await api("/api/ice");
+  hasTurnIce = (ice.iceServers || []).some(function (s) {
+    var urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return urls.some(function (u) { return /^turns?:/.test(String(u || "")); });
+  });
   var pcConfig = { iceServers: ice.iceServers, bundlePolicy: "max-bundle" };
   if (typeof RTCRtpScriptTransform === "undefined") pcConfig.encodedInsertableStreams = true;
   midOwner.clear();
@@ -5690,7 +5716,20 @@ async function startSfu(existingPeers) {
         slot: owner.slot, kind: e.track.kind });
     }
     var entry = owner && peers.get(owner.id);
-    if (!entry) return;
+    if (!entry) {
+      // صاحب track هنوز شناخته نشده؛ دورش نمی‌اندازیم، کمی بعد دوباره
+      // وصلش می‌کنیم تا رسانه برای همیشه گم نشود.
+      e._khrasRetries = (e._khrasRetries || 0) + 1;
+      if (e._khrasRetries <= 10 && pc) {
+        var self = pc;
+        setTimeout(function () { if (pc === self) self.ontrack(e); }, 1000);
+      }
+      return;
+    }
+    e.track.onunmute = function () {
+      playRemoteVideo(owner.slot === "screen" && entry.screenTile
+        ? entry.screenTile.video : entry.video);
+    };
     if (e.track.kind === "video") e.track.enabled = !audioOnly;
     if (owner.slot === "screen") {
       if (!entry.screenTile) {
@@ -5701,7 +5740,7 @@ async function startSfu(existingPeers) {
         ui.empty.style.display = "none";
       }
       entry.screenStream.addTrack(e.track);
-      entry.screenTile.video.play().catch(function () {});
+      playRemoteVideo(entry.screenTile.video);
     } else {
       entry.stream.addTrack(e.track);
       if (e.track.kind === "video") {
@@ -5710,28 +5749,55 @@ async function startSfu(existingPeers) {
       }
       if (e.track.kind === "audio") watchAudio(entry.stream, entry.tile);
       entry.dot.className = "dot on";
-      entry.video.play().catch(function () {});
+      playRemoteVideo(entry.video);
     }
     layout();
   };
   pc.onconnectionstatechange = function () {
     if (!pc) return;
     var s = pc.connectionState;
-    if (s === "connected") updateCount();
+    if (s === "connected") {
+      clearTimeout(iceDisconnectTimer); iceDisconnectTimer = null;
+      updateCount();
+      // تشخیص رسانه‌ی نرسیده: وصل‌ایم و نفر دیگری هست ولی هیچ بایت
+      // ورودی نمی‌آید؛ به‌جای سکوت، روشن به کاربر می‌گوییم.
+      var selfPc = pc;
+      setTimeout(function () {
+        if (pc !== selfPc || pc.connectionState !== "connected" || !peers.size) return;
+        pc.getStats().then(function (stats) {
+          var inbound = 0;
+          stats.forEach(function (st) {
+            if (st.type === "inbound-rtp") inbound += st.bytesReceived || 0;
+          });
+          if (!inbound && peers.size) setStatusKey("mediaNotArriving");
+        }).catch(function () {});
+      }, 15000);
+    }
+    var rebuild = function () {
+      if (leaving || !ws || ws.readyState !== 1) return;
+      var current = Array.from(peers.values()).map(function (e) {
+        return { id: e.id, name: e.name, sessionId: e.sessionId, tracks: e.tracks };
+      });
+      peers.forEach(function (e) { e.subscribed.clear(); });
+      videoPublished = false;
+      try { pc.close(); } catch (e) {}
+      enqueue(function () { return startSfu(current); })
+        .catch(function () { setStatusKey("sfuFailed"); });
+    };
     if (s === "failed") {
       setStatusKey("connFailed");
-      if (!leaving && ws && ws.readyState === 1) {
-        var current = Array.from(peers.values()).map(function (e) {
-          return { id: e.id, name: e.name, sessionId: e.sessionId, tracks: e.tracks };
-        });
-        peers.forEach(function (e) { e.subscribed.clear(); });
-        videoPublished = false;
-        try { pc.close(); } catch (e) {}
-        enqueue(function () { return startSfu(current); })
-          .catch(function () { setStatusKey("sfuFailed"); });
-      }
+      rebuild();
     }
-    if (s === "disconnected") setStatusKey("reconnecting");
+    if (s === "disconnected") {
+      setStatusKey("reconnecting");
+      // روی گوشی disconnected گاهی هیچ‌وقت به failed نمی‌رسد و رسانه
+      // برای همیشه می‌خوابد؛ بعد از ۸ ثانیه اتصال را از نو می‌سازیم.
+      clearTimeout(iceDisconnectTimer);
+      var selfPc2 = pc;
+      iceDisconnectTimer = setTimeout(function () {
+        if (pc === selfPc2 && pc.connectionState === "disconnected") rebuild();
+      }, 8000);
+    }
   };
   var session = await api("/api/session");
   sessionId = session.sessionId;
@@ -5848,6 +5914,7 @@ async function subscribeTo(peer) {
         sessionDescription: { type: "answer", sdp: pc.localDescription.sdp },
       });
     }
+    entry.retryCount = 0; // موفقیت، سقف تلاش‌های بعدی را نمی‌سوزاند
   } catch (e) {
     fresh.forEach(function (x) { entry.subscribed.delete(x.trackName); });
     entry.dot.className = "dot off";
