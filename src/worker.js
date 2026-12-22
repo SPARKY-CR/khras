@@ -2678,7 +2678,7 @@ body{margin:0;background:#000;color:#f5f5f5;font-family:Vazirmatn,Tahoma,sans-se
 main{max-width:560px;margin:0 auto;padding:28px 18px 48px}
 h1{font-size:26px;margin:8px 0 4px}h1 .amber{color:#ffb84d}
 p{color:#c9c9c9;margin:8px 0}
-.card{background:#111;border:1px solid #2a2a2a;border-radius:20px;padding:20px;margin-top:18px}
+.card{background:#111;border:1px solid #2a2a2a;border-radius:20px;padding:18px;margin-top:14px}
 label{display:block;font-weight:700;margin:14px 0 6px}
 input{width:100%;background:#000;border:1px solid #3a3a3a;border-radius:12px;color:#f5f5f5;
   padding:12px;font:inherit;direction:ltr;text-align:left}
@@ -3623,7 +3623,7 @@ const OWNER_PAGE = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset
 @font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Bold.woff2) format("woff2");font-weight:700}
 *{box-sizing:border-box}html[lang=en] body{font-family:system-ui,sans-serif}
 body{margin:0;background:#000;color:#f5f5f5;font-family:Vazirmatn,Tahoma,sans-serif;line-height:1.9}
-main{max-width:640px;margin:0 auto;padding:28px 18px 48px}h1{font-size:26px}h1 .amber{color:#ffb84d}
+main{max-width:560px;margin:0 auto;padding:24px 16px 48px}h1{font-size:26px;margin:14px 0 4px}h2{font-size:16px;margin:0 0 8px;color:#ffb84d}.hint{color:#a8a8a8;font-size:13.5px;margin:6px 0}.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#000;border:1px solid #262626;border-radius:14px;padding:10px 14px}.stat span{display:block;color:#a8a8a8;font-size:12.5px}.stat b{font-size:15px}.divider{border:0;border-top:1px solid #262626;margin:20px 0 4px}h1 .amber{color:#ffb84d}
 .card{background:#111;border:1px solid #2a2a2a;border-radius:20px;padding:20px;margin-top:18px}
 label{display:block;font-weight:700;margin:14px 0 6px}
 input{width:100%;background:#000;border:1px solid #3a3a3a;border-radius:12px;color:#f5f5f5;padding:12px;font:inherit;direction:ltr;text-align:left}
@@ -3639,9 +3639,9 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <label data-t="userL" for="username">نام کاربری</label><input id="username" autocomplete="username" autocapitalize="none">
 <label data-t="passL" for="password">رمز</label><input id="password" type="password" autocomplete="current-password">
 <button data-t="login" type="submit">ورود</button>
-<label data-t="recoverL" for="ownerKey">یا کلید مالک (بازیابی)</label><input id="ownerKey" type="password" placeholder="khras-owner-...">
+<hr class="divider"><label data-t="recoverL" for="ownerKey">یا کلید مالک (بازیابی)</label><input id="ownerKey" type="password" placeholder="khras-owner-...">
 <button class="ghost" data-t="recover" id="recoverBtn" type="button">ورود با کلید مالک</button>
-<p data-t="defaultHint">اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.</p>
+<p class="hint" data-t="defaultHint">اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.</p>
 </form>
 <section class="card" id="changeCard" hidden>
 <p data-t="mustChange">⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند.</p>
@@ -3650,29 +3650,43 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <button id="chgBtn" data-t="changePw" type="button">تغییر نام کاربری/رمز</button>
 <button class="ghost" id="chgLogoutBtn" data-t="logout" type="button">خروج</button>
 </section>
-<section class="card" id="dash" hidden>
-<div class="row"><span data-t="version">نسخه</span><b id="version">…</b></div>
-<div class="row"><span data-t="latest">آخرین نسخه</span><b id="latest">…</b></div>
-<div class="row"><span data-t="storedToken">توکن ذخیره‌شده</span><b id="storedToken">…</b></div>
-<div class="row"><span data-t="turn">TURN</span><b id="turn">…</b></div>
-<div class="row"><span data-t="usage">مصرف این ماه</span><b id="usage">…</b></div>
-<div class="bar"><i id="usageBar" style="width:0%"></i></div>
-<p data-t="roomSummary">کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.</p>
+<section id="dash" hidden>
+<div class="card"><h2 data-t="secCreate">ساخت اتاق</h2>
+<p class="hint" data-t="createSteps">۱) اتاق بساز &nbsp; ۲) لینک رو کپی کن و بفرست &nbsp; ۳) خودت وارد شو</p>
+<button id="createRoomBtn" data-t="createRoom" type="button">➕ ساخت اتاق تازه</button>
+<div id="createdRoom" hidden>
+<label data-t="roomCodeL">کد اتاق</label><input id="createdCode" readonly>
+<button class="ghost" id="copyCodeBtn" data-t="copyCode" type="button">کپی کد</button>
+<label data-t="roomLinkL">لینک دعوت</label><input id="createdLink" readonly>
+<button class="ghost" id="copyLinkBtn" data-t="copyLink" type="button">کپی لینک</button>
+<button id="openRoomBtn" data-t="openRoom" type="button">ورود به اتاق</button>
+</div></div>
+<div class="card"><h2 data-t="secStatus">وضعیت</h2><div class="stats">
+<div class="stat"><span data-t="version">نسخه</span><b id="version">…</b></div>
+<div class="stat"><span data-t="latest">آخرین نسخه</span><b id="latest">…</b></div>
+<div class="stat"><span data-t="storedToken">توکن ذخیره‌شده</span><b id="storedToken">…</b></div>
+<div class="stat"><span data-t="turn">TURN</span><b id="turn">…</b></div></div>
+<label data-t="usage">مصرف این ماه</label><b id="usage">…</b>
+<div class="bar"><i id="usageBar" style="width:0%"></i></div></div>
+<div class="card"><h2 data-t="secUpdate">آپدیت و توکن</h2>
 <button id="updateBtn" data-t="update">آپدیت خراس</button>
-<button class="danger" id="revokeBtn" data-t="revoke">حذف توکن ذخیره‌شده</button>
+<button class="danger" id="revokeBtn" data-t="revoke">حذف توکن ذخیره‌شده</button></div>
+<div class="card"><h2 data-t="secRoom">اتاق</h2>
+<p class="hint" data-t="roomSummary">کنترل اتاق دست میزبان است.</p>
 <label data-t="roomL" for="room">کد اتاق برای بررسی/حذف</label><input id="room" autocapitalize="characters">
 <button class="ghost" id="roomBtn" data-t="roomCheck">بررسی اتاق</button>
-<div id="roomInfo"></div>
-<button class="danger" id="deleteRoomBtn" data-t="deleteRoom">حذف این اتاق برای همه</button>
+<div id="roomInfo" class="hint"></div>
+<button class="danger" id="deleteRoomBtn" data-t="deleteRoom">حذف این اتاق برای همه</button></div>
+<div class="card"><h2 data-t="secSecurity">امنیت</h2>
 <label data-t="newUserL" for="newUser">نام کاربری تازه</label><input id="newUser" autocapitalize="none">
 <label data-t="newPassL" for="newPass">رمز تازه (حداقل ۸ نویسه)</label><input id="newPass" type="password" autocomplete="new-password">
 <button class="ghost" id="pwBtn" data-t="changePw">تغییر نام کاربری/رمز</button>
 <button class="ghost" id="logoutBtn" data-t="logout">خروج</button>
-<p><a href="/" data-t="open">باز کردن خراس</a> · <a href="/update" data-t="updatePage">صفحه‌ی آپدیت</a></p>
+<p><a href="/" data-t="open">باز کردن خراس</a> · <a href="/update" data-t="updatePage">صفحه‌ی آپدیت</a></p></div>
 </section><div id="msg" role="status" aria-live="polite"></div>
 </main><script>
-var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.",mustChange:"⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
-en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",defaultHint:"If you set no username/password at setup, the default login is admin / khras; you must change it on first login.",mustChange:"⚠️ You logged in with the default password. Set a new username and password before anything else; no other panel action works until you do."}};
+var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",secCreate:"ساخت اتاق",createSteps:"۱) اتاق بساز &nbsp; ۲) لینک رو کپی کن و بفرست &nbsp; ۳) خودت وارد شو",createRoom:"➕ ساخت اتاق تازه",roomCodeL:"کد اتاق",copyCode:"کپی کد",roomLinkL:"لینک دعوت",copyLink:"کپی لینک",openRoom:"ورود به اتاق",copied:"کپی شد ✓",secStatus:"وضعیت",secUpdate:"آپدیت و توکن",secRoom:"اتاق",secSecurity:"امنیت",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.",mustChange:"⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
+en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",secCreate:"Create a room",createSteps:"1) Create &nbsp; 2) Copy and send the link &nbsp; 3) Join",createRoom:"➕ Create a new room",roomCodeL:"Room code",copyCode:"Copy code",roomLinkL:"Invite link",copyLink:"Copy link",openRoom:"Open room",copied:"Copied ✓",secStatus:"Status",secUpdate:"Update & token",secRoom:"Room",secSecurity:"Security",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",defaultHint:"If you set no username/password at setup, the default login is admin / khras; you must change it on first login.",mustChange:"⚠️ You logged in with the default password. Set a new username and password before anything else; no other panel action works until you do."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;document.getElementById("langBtn").textContent=t.btn;
 document.querySelectorAll("[data-t]").forEach(function(el){el.innerHTML=t[el.getAttribute("data-t")];});try{localStorage.setItem("khras-lang",lang)}catch(e){}}
@@ -3706,6 +3720,19 @@ document.getElementById("recoverBtn").addEventListener("click",async function(){
 var x=await post("/api/owner/login",{ownerKey:document.getElementById("ownerKey").value.trim()});
 document.getElementById("ownerKey").value="";
 if(x.d.ok)status();else say(x.r.status===429?T[lang].locked:T[lang].bad);});
+document.getElementById("createRoomBtn").addEventListener("click",function(){
+var chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",code="",rnd=new Uint32Array(12);crypto.getRandomValues(rnd);
+for(var i=0;i<12;i++)code+=chars[rnd[i]%chars.length];
+document.getElementById("createdCode").value=code;
+document.getElementById("createdLink").value=location.origin+"/?room="+code;
+document.getElementById("room").value=code;
+document.getElementById("createdRoom").hidden=false;});
+function copyVal(id){var el=document.getElementById(id);el.select();
+if(navigator.clipboard)navigator.clipboard.writeText(el.value);else document.execCommand("copy");
+say(T[lang].copied,true);}
+document.getElementById("copyCodeBtn").addEventListener("click",function(){copyVal("createdCode");});
+document.getElementById("copyLinkBtn").addEventListener("click",function(){copyVal("createdLink");});
+document.getElementById("openRoomBtn").addEventListener("click",function(){location.href=document.getElementById("createdLink").value;});
 document.getElementById("logoutBtn").addEventListener("click",async function(){await post("/api/owner/logout");location.reload();});
 document.getElementById("updateBtn").addEventListener("click",async function(){var x=await post("/api/owner/update",{});say(x.d.ok?T[lang].done:(x.d.error||T[lang].bad),x.d.ok);status();});
 document.getElementById("revokeBtn").addEventListener("click",async function(){if(!confirm(T[lang].confirmRevoke))return;
@@ -4378,8 +4405,7 @@ const PAGE = `<!doctype html>
       <button type="button" id="lobbyE2eeBtn" class="active" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="e2eeSetting">رمزنگاری سرتاسری</span><span class="st" id="lobbyE2eeState">روشن</span></button>
       <input id="name" data-i18n-ph="namePh" data-i18n-aria="namePh" aria-label="اسمت (اختیاری)" placeholder="اسمت (اختیاری)" maxlength="24" autocomplete="name" enterkeyhint="go">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
-      <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button></p>
-      <button type="button" id="newRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button>
+      <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button><button type="button" id="newRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button></p>
       <button type="button" id="codeToggle" aria-expanded="false" aria-controls="joinByCode"><span data-i18n="otherRoom">اتاق دیگه‌ای داری؟</span></button>
       <div id="joinByCode">
         <input id="codeInput" data-i18n-ph="codePh" data-i18n-aria="codePh" aria-label="کد اتاق یا لینک دعوت" aria-describedby="codeError" placeholder="کد اتاق یا لینک دعوت" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr">
@@ -4692,7 +4718,7 @@ var STRINGS = {
     plainChatBadge: "⚠️ بدون رمزنگاری",
     passwordChangedPending: "رمز اتاق عوض شد؛ با رمز تازه دوباره وارد شو.",
     qrFailed: "کیو‌آر برای این لینک ساخته نشد؛ لینک یا کد را بفرست.",
-    newRoom: "اتاق تازه بساز", updateKhras: "آپدیت خراس", ownerPanel: "پنل مالک", deleteRoom: "پایان و حذف اتاق برای همه",
+    newRoom: "➕ ساخت اتاق تازه", updateKhras: "آپدیت خراس", ownerPanel: "پنل مالک", deleteRoom: "پایان و حذف اتاق برای همه",
     deleteRoomTitle: "حذف اتاق؟",
     deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.",
     deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
@@ -8022,25 +8048,26 @@ const APP_CSS = `
   /* دکمه‌ی چرخش کنار اسم و سمت راست آن است، در همه‌ی حالت‌ها */
   .tile.local .label .flipFab { position:static; flex:none; width:44px; height:44px; }
   .tile.local .label .flipFab svg { width:23px; height:23px; }
-  #previewEmpty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-                  background:radial-gradient(circle at 50% 42%, #141414, #000 72%); }
-  #previewEmpty span { width:110px; height:110px; border-radius:50%; border:3px solid var(--amber);
+  #previewEmpty { position:absolute; inset:0; display:flex; align-items:flex-start; justify-content:center;
+                  padding-top:16dvh;
+                  background:radial-gradient(circle at 50% 26%, #141414, #000 72%); }
+  #previewEmpty span { width:84px; height:84px; border-radius:50%; border:3px solid var(--amber);
              background:rgba(255,184,77,.08); display:flex; align-items:center; justify-content:center;
-             font-size:48px; font-weight:800; color:var(--amber); }
+             font-size:36px; font-weight:800; color:var(--amber); }
   #lobbyBar { position:absolute; z-index:5; inset-inline:0;
-              bottom:calc(16px + env(safe-area-inset-bottom));
+              bottom:calc(12px + env(safe-area-inset-bottom));
               max-height:calc(100dvh - 84px); overflow-y:auto; scrollbar-width:none;
               width:min(430px, calc(100vw - 28px)); margin:0 auto;
-              display:flex; flex-direction:column; gap:10px; }
+              display:flex; flex-direction:column; gap:8px; }
   #lobbyToggles { display:flex; gap:9px; }
   #lobbyToggles button { flex:1; display:flex; align-items:center; justify-content:center; gap:8px;
-                  padding:12px; border-radius:999px; font-size:14.5px; font-weight:700;
+                  padding:10px; border-radius:999px; font-size:14.5px; font-weight:700;
                   background:rgba(14,14,14,.82); border:1px solid rgba(255,255,255,.16); }
   #lobbyToggles button.active { border-color:var(--amber); color:var(--amber); background:rgba(58,36,3,.82); }
   #lobbyToggles button .st { font-size:12px; color:var(--mist); }
   #lobbyToggles button.active .st { color:var(--amber); }
   #lobbyE2eeBtn { display:flex; align-items:center; justify-content:center; gap:9px;
-                  padding:13px; border-radius:999px; font-size:15px; font-weight:800;
+                  padding:11px; border-radius:999px; font-size:15px; font-weight:800;
                   font-family:inherit; cursor:pointer; color:#ff8a7a;
                   background:rgba(14,14,14,.86); border:1.5px solid rgba(255,138,122,.65);
                   backdrop-filter:blur(6px); }
@@ -8048,9 +8075,11 @@ const APP_CSS = `
   #lobbyE2eeBtn .st { font-size:12.5px; font-weight:800; }
   #lobbyE2eeBtn.active { color:#7be495; border-color:rgba(123,228,149,.75);
                          background:rgba(10,32,18,.86); }
-  #joinBox #roomHint { text-align:center; margin:2px 0 0;
+  #lobbyBar input { padding:12px 16px; }
+  #lobbyBar button.primary { padding:13px; }
+  #joinBox #roomHint { text-align:center; margin:0;
              display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
-  #lobbySettingsBtn { display:inline-flex; align-items:center; gap:7px;
+  #lobbySettingsBtn, #newRoomBtn { display:inline-flex; align-items:center; gap:7px;
              background:rgba(10,10,10,.78); border:1px solid rgba(255,255,255,.16);
              border-radius:999px; padding:8px 16px; color:var(--mist);
              font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; min-height:44px; }
@@ -8075,10 +8104,10 @@ const APP_CSS = `
   html.arrived-room.code-open #codeToggle { display:none; }
   html.arrived-room.code-open #joinByCode { display:flex; }
   #joinByCode { display:flex; gap:9px; }
-  #codeInput { flex:1; min-width:0; padding:12px 16px; font-size:15px; letter-spacing:1px; }
+  #codeInput { flex:1; min-width:0; padding:10px 16px; font-size:15px; letter-spacing:1px; }
   #codeInput::placeholder { letter-spacing:0; font-size:14px; }
   #codeInput.invalid { border-color:var(--red); }
-  #codeJoinBtn { flex:none; padding:12px 18px; font-size:14.5px; font-weight:800;
+  #codeJoinBtn { flex:none; padding:10px 18px; font-size:14.5px; font-weight:800;
              color:var(--amber); background:rgba(58,36,3,.82);
              border:1px solid rgba(255,184,77,.75); }
   #codeError { margin:0; text-align:center; color:var(--red); font-size:13.5px; font-weight:700;
