@@ -224,6 +224,15 @@ const pubKeyOf = (x) => pub(x).x + "." + pub(x).y;
   const guest = addSocket(h, "guest-src");
   await join(h.room, guest, { name: "مهمان", e2eePub: pub("guestx"), e2eeCapable: true });
   check("private e2ee guest waits pending", got(guest, "pending").length === 1);
+  check("host welcome carries approval queue",
+    Array.isArray(got(host, "welcome")[0].queue));
+  await send(h.room, host, { type: "ping" });
+  check("host sync repeats pending queue if join-queue was missed",
+    got(host, "sync").at(-1).queue?.length === 1 &&
+    got(host, "sync").at(-1).queue[0].id === guest.att.id);
+  check("client renders approval queue from welcome and sync",
+    src.includes("if (Array.isArray(msg.queue)) renderApproveQueue(msg.queue);") &&
+    src.includes("else renderApproveQueue(approveQueue);"));
   // قفل هنگام تأیید
   await send(h.room, host, { type: "lock", locked: true });
   await send(h.room, host, { type: "approve", id: guest.att.id });

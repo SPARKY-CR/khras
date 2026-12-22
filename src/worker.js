@@ -331,8 +331,8 @@ export class CallRoom {
 
   async notifyHostQueue() {
     const hostId = await this.ctx.storage.get("hostId");
-    const host = this.peers().find((p) => p.att.id === hostId) ||
-                 this.peers().find((p) => p.att.host);
+    const host = this.peers().find((p) => p.att.host) ||
+                 this.peers().find((p) => p.att.id === hostId);
     if (!host) return;
     this.send(host.ws, { type: "join-queue",
       queue: this.pendingList().map((p) => this.joinRequestOf(p.att)) });
@@ -348,6 +348,8 @@ export class CallRoom {
       hostId: att.host ? att.id : (await this.ctx.storage.get("hostId")) || null,
       locked: settings.locked, settings,
       usage: att.host ? await this.usageInfo() : null,
+      queue: att.host
+        ? this.pendingList().map((p) => this.joinRequestOf(p.att)) : [],
       peers: others.map((p) => this.publicPeer(p.att)),
     });
     this.broadcast({ type: "peer-joined", peer: this.publicPeer(att) }, att.id);
@@ -1754,6 +1756,10 @@ export class CallRoom {
         hostId: (await this.ctx.storage.get("hostId")) || null,
         // به‌روزرسانی دوره‌ای مصرف (با هر ping) فقط برای میزبان.
         usage: meNow.host ? await this.usageInfo() : null,
+        // صف تأیید در هر sync برای میزبان تکرار می‌شود تا اگر پیام لحظه‌ای
+        // join-queue هنگام قطع/برگشت میزبان گم شد، کارت تأیید برگردد.
+        queue: meNow.host
+          ? this.pendingList().map((p) => this.joinRequestOf(p.att)) : [],
         peers: this.peers().filter((p) => p.att.id !== att.id)
           .map((p) => this.publicPeer(p.att)) });
       return;
@@ -5300,6 +5306,7 @@ function connectWs(isReconnect) {
         msg.history.forEach(function (h) { addChat(h, true); });
       }
       $("pendingSheet").hidden = true;
+      if (Array.isArray(msg.queue)) renderApproveQueue(msg.queue);
       updateCount(); syncButtons(); sendState(); syncE2eeBadge();
       if (handUp) ws.send(JSON.stringify({ type: "hand", up: true }));
       if (roomIsE2ee() && !e2eeSupported && !plainConsent) {
@@ -5478,6 +5485,8 @@ function connectWs(isReconnect) {
       if (msg.hostId) {
         hostId = msg.hostId; isHost = hostId === myId; syncMore(); renderPeople();
       }
+      if (Array.isArray(msg.queue)) renderApproveQueue(msg.queue);
+      else renderApproveQueue(approveQueue);
       if (isHost && msg.usage) usageInfo = msg.usage;
       if (!isHost) usageInfo = null;
       renderUsage();
@@ -5533,6 +5542,7 @@ function connectWs(isReconnect) {
     }
     else if (msg.type === "host-changed") {
       hostId = msg.hostId; isHost = hostId === myId; syncMore(); renderPeople();
+      renderApproveQueue(approveQueue);
       if (!isHost) { usageInfo = null; }
       renderUsage();
       if (isHost) setStatusKey("youAreHost");
