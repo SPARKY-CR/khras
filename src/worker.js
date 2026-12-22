@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122206; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122207; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -3727,8 +3727,8 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <p><a href="/" data-t="open">باز کردن خراس</a> · <a href="/update" data-t="updatePage">صفحه‌ی آپدیت</a></p></div>
 </section><div id="msg" role="status" aria-live="polite"></div>
 </main><script>
-var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",secCreate:"ساخت اتاق",createSteps:"۱) اتاق بساز &nbsp; ۲) لینک رو کپی کن و بفرست &nbsp; ۳) خودت وارد شو",createRoom:"➕ ساخت اتاق تازه",roomCodeL:"کد اتاق",copyCode:"کپی کد",roomLinkL:"لینک دعوت",copyLink:"کپی لینک",openRoom:"ورود به اتاق",copied:"کپی شد ✓",secStatus:"وضعیت",secUpdate:"آپدیت و توکن",secRoom:"اتاق",secSecurity:"امنیت",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.",mustChange:"⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
-en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",secCreate:"Create a room",createSteps:"1) Create &nbsp; 2) Copy and send the link &nbsp; 3) Join",createRoom:"➕ Create a new room",roomCodeL:"Room code",copyCode:"Copy code",roomLinkL:"Invite link",copyLink:"Copy link",openRoom:"Open room",copied:"Copied ✓",secStatus:"Status",secUpdate:"Update & token",secRoom:"Room",secSecurity:"Security",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",defaultHint:"If you set no username/password at setup, the default login is admin / khras; you must change it on first login.",mustChange:"⚠️ You logged in with the default password. Set a new username and password before anything else; no other panel action works until you do."}};
+var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",secCreate:"ساخت اتاق",createSteps:"۱) اتاق بساز &nbsp; ۲) لینک رو کپی کن و بفرست &nbsp; ۳) خودت وارد شو",createRoom:"➕ ساخت اتاق تازه",roomCodeL:"کد اتاق",copyCode:"کپی کد",roomLinkL:"لینک دعوت",copyLink:"کپی لینک",openRoom:"ورود به اتاق",copied:"کپی شد ✓",secStatus:"وضعیت",secUpdate:"آپدیت و توکن",secRoom:"اتاق",secSecurity:"امنیت",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",priv:"خصوصی",pub:"عمومی",encOn:"رمزنگاری روشن",encOff:"رمزنگاری خاموش",maxPeople:"حداکثر",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.",mustChange:"⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
+en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",secCreate:"Create a room",createSteps:"1) Create &nbsp; 2) Copy and send the link &nbsp; 3) Join",createRoom:"➕ Create a new room",roomCodeL:"Room code",copyCode:"Copy code",roomLinkL:"Invite link",copyLink:"Copy link",openRoom:"Open room",copied:"Copied ✓",secStatus:"Status",secUpdate:"Update & token",secRoom:"Room",secSecurity:"Security",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",priv:"private",pub:"public",encOn:"encryption on",encOff:"encryption off",maxPeople:"max",defaultHint:"If you set no username/password at setup, the default login is admin / khras; you must change it on first login.",mustChange:"⚠️ You logged in with the default password. Set a new username and password before anything else; no other panel action works until you do."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;document.getElementById("langBtn").textContent=t.btn;
 document.querySelectorAll("[data-t]").forEach(function(el){el.innerHTML=t[el.getAttribute("data-t")];});try{localStorage.setItem("khras-lang",lang)}catch(e){}}
@@ -3749,7 +3749,7 @@ document.getElementById("turn").textContent=d.turn?t.yes:t.no;
 if(d.username)document.getElementById("newUser").value=d.username;
 if(d.usage){document.getElementById("usage").textContent=d.usage.minutes+" / "+d.usage.capMinutes+" ("+d.usage.percent+"%)";
 document.getElementById("usageBar").style.width=d.usage.percent+"%";}
-if(d.room)document.getElementById("roomInfo").textContent=d.room.peers+" "+t.people+" · "+d.room.pending+" "+t.pending+" · "+JSON.stringify(d.room.settings);
+if(d.room){var st=d.room.settings||{};document.getElementById("roomInfo").textContent=d.room.peers+" "+t.people+" · "+d.room.pending+" "+t.pending+" · "+(st.publicRoom?t.pub:t.priv)+" · "+(st.e2ee?t.encOn:t.encOff)+" · "+t.maxPeople+" "+(st.maxPeers||8);}
 fetch("/api/update/check",{cache:"no-store"}).then(function(x){return x.json();}).then(function(c){
 if(c.latest)document.getElementById("latest").textContent=c.latest;}).catch(function(){});
 return true;}
@@ -3768,6 +3768,7 @@ for(var i=0;i<12;i++)code+=chars[rnd[i]%chars.length];
 document.getElementById("createdCode").value=code;
 document.getElementById("createdLink").value=location.origin+"/?room="+code;
 document.getElementById("room").value=code;
+try{var cr=JSON.parse(localStorage.getItem("khras-creator-rooms")||"[]");if(!cr.includes(code)){cr.push(code);localStorage.setItem("khras-creator-rooms",JSON.stringify(cr.slice(-20)));}}catch(e){}
 document.getElementById("createdRoom").hidden=false;});
 function copyVal(id){var el=document.getElementById(id);el.select();
 if(navigator.clipboard)navigator.clipboard.writeText(el.value);else document.execCommand("copy");
@@ -4463,6 +4464,7 @@ const PAGE = `<!doctype html>
       <button type="button" id="lobbyE2eeBtn" class="active" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="e2eeSetting">رمزنگاری سرتاسری</span><span class="st" id="lobbyE2eeState">روشن</span></button>
       <input id="name" data-i18n-ph="namePh" data-i18n-aria="namePh" aria-label="اسمت (اختیاری)" placeholder="اسمت (اختیاری)" maxlength="24" autocomplete="name" enterkeyhint="go">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
+      <p id="guestHint" hidden></p>
       <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button><button type="button" id="newRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button><button type="button" id="lobbyDeleteBtn"><span data-i18n="deleteRoomShort">حذف اتاق</span></button></p>
       <button type="button" id="codeToggle" aria-expanded="false" aria-controls="joinByCode"><span data-i18n="otherRoom">اتاق دیگه‌ای داری؟</span></button>
       <div id="joinByCode">
@@ -4604,7 +4606,7 @@ const PAGE = `<!doctype html>
   <div class="sheet" role="alertdialog" aria-modal="true" data-i18n-aria="deleteRoomTitle" aria-label="حذف اتاق؟">
     <div class="handle"></div>
     <h3 data-i18n="deleteRoomTitle">حذف اتاق؟</h3>
-    <p class="hint" data-i18n="deleteRoomText">تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.</p>
+    <p class="hint" data-i18n="deleteRoomText">تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. این کد برای همیشه بسته می‌شه و دیگه اتاق نمی‌سازه؛ برای تماس تازه اتاق تازه بساز.</p>
     <div class="actions">
       <button id="deleteCancelBtn" class="amber"><span data-i18n="deleteCancel">نه، برگرد</span></button>
       <button id="deleteConfirmBtn" class="danger"><span data-i18n="deleteConfirm">آره، برای همه حذف کن</span></button>
@@ -4781,7 +4783,7 @@ var STRINGS = {
     deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. این کد برای همیشه بسته می‌شه و دیگه اتاق نمی‌سازه؛ برای تماس تازه اتاق تازه بساز.",
     deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
     roomDeleted: "میزبان اتاق رو حذف کرد؛ تماس برای همه تموم شد.",
-    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.", deleteRoomShort: "حذف اتاق", deleteDone: "اتاق حذف شد و کدش برای همیشه بسته شد؛ اتاق تازه بساز.", roomCodeDeleted: "این اتاق حذف شده و کدش بسته‌ست؛ داری به اتاق تازه می‌ری.", deleteNotHost: "فقط میزبان یا سازنده‌ی اتاق می‌تونه حذفش کنه.",
+    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.", deleteRoomShort: "حذف اتاق", deleteDone: "اتاق حذف شد و کدش برای همیشه بسته شد؛ اتاق تازه بساز.", roomCodeDeleted: "این اتاق حذف شده و کدش بسته‌ست؛ داری به اتاق تازه می‌ری.", deleteNotHost: "فقط میزبان یا سازنده‌ی اتاق می‌تونه حذفش کنه.", invitedHint: "دعوت شدی؛ اسمت رو بنویس و وارد تماس شو. پنل مالک لازم نیست.", creatorHint: "اتاق توست؛ تنظیمات رو بچین، لینک رو بفرست و وارد شو.",
   },
   en: {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
@@ -4915,7 +4917,7 @@ var STRINGS = {
     deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code is closed forever and cannot start a room again; create a new room for a new call.",
     deleteCancel: "No, go back", deleteConfirm: "Yes, delete for everyone",
     roomDeleted: "The host deleted the room; the call ended for everyone.",
-    deleteBad: "Room deletion did not verify and was not done.", deleteRoomShort: "Delete room", deleteDone: "Room deleted and its code is closed forever; create a new room.", roomCodeDeleted: "This room was deleted and its code is closed; taking you to a new room.", deleteNotHost: "Only the host or room creator can delete it.",
+    deleteBad: "Room deletion did not verify and was not done.", deleteRoomShort: "Delete room", deleteDone: "Room deleted and its code is closed forever; create a new room.", roomCodeDeleted: "This room was deleted and its code is closed; taking you to a new room.", deleteNotHost: "Only the host or room creator can delete it.", invitedHint: "You were invited; enter your name and join. No owner panel needed.", creatorHint: "Your room; set it up, send the link, then join.",
   }
 };
 var lang = "fa";
@@ -5014,6 +5016,15 @@ if (!room || !/^[A-Za-z0-9-]{10,32}$/.test(room)) {
   for (var i = 0; i < 12; i++) code += chars[rnd[i] % chars.length];
   room = code;
   history.replaceState(null, "", "?room=" + room);
+  try { var cr = JSON.parse(localStorage.getItem("khras-creator-rooms") || "[]");
+    if (!cr.includes(room)) { cr.push(room); localStorage.setItem("khras-creator-rooms", JSON.stringify(cr.slice(-20))); } } catch (e) {}
+}
+var isRoomCreator = false;
+try { isRoomCreator = JSON.parse(localStorage.getItem("khras-creator-rooms") || "[]").includes(room); } catch (e) {}
+/* مهمانِ لینک دعوت فقط ورود را می‌بیند؛ تنظیمات/حذف/پنل مال سازنده و میزبان است. */
+if (!isRoomCreator) {
+  ["lobbySettingsBtn","lobbyDeleteBtn","settingsUpdateBtn","settingsOwnerBtn"].forEach(function(id){ var el=$(id); if(el) el.hidden=true; });
+  var gh=$("guestHint"); if(gh){ gh.hidden=false; gh.textContent=""; gh.setAttribute("data-i18n","invitedHint"); }
 }
 $("roomHint").insertAdjacentHTML("afterbegin",
   '<button type="button" class="chip" id="roomChip"></button>');
@@ -7044,6 +7055,7 @@ $("setE2eeBtn").onclick = function () {
   syncE2eeBadge(); syncLobbyE2ee();
 };
 $("lobbyE2eeBtn").onclick = function () {
+  if (!isRoomCreator) { setStatusKey("e2eeHostOnly"); return; }
   presetSettings.e2ee = !presetSettings.e2ee;
   syncLobbyE2ee(); syncSettingsSheet(); syncE2eeBadge();
 };
@@ -8034,6 +8046,8 @@ function goNewRoom() {
   var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", code = "";
   var rnd = new Uint32Array(12); crypto.getRandomValues(rnd);
   for (var i = 0; i < 12; i++) code += chars[rnd[i] % chars.length];
+  try { var cr2 = JSON.parse(localStorage.getItem("khras-creator-rooms") || "[]");
+    if (!cr2.includes(code)) { cr2.push(code); localStorage.setItem("khras-creator-rooms", JSON.stringify(cr2.slice(-20))); } } catch (e) {}
   leaving = true;
   location.href = location.pathname + "?room=" + code;
 }
@@ -8188,6 +8202,8 @@ const APP_CSS = `
                          background:rgba(10,32,18,.86); }
   #lobbyBar input { padding:12px 16px; }
   #lobbyBar button.primary { padding:13px; }
+  [hidden] { display:none !important; }
+  #guestHint { text-align:center; color:#c9c9c9; font-size:14px; margin:0; }
   #joinBox #roomHint { text-align:center; margin:0;
              display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   #roomHint .chip { grid-column:1 / -1; justify-content:center; }

@@ -66,5 +66,8 @@ check("short room password marked aria-invalid",
 check("reaction labels localized",
   src.includes('data-i18n-aria="reactLove"') && src.includes('reactLove: "قلب"') &&
   src.includes('reactLove: "Love"'));
+check("guest link lobby hides settings/delete/panel", src.includes('["lobbySettingsBtn","lobbyDeleteBtn","settingsUpdateBtn","settingsOwnerBtn"]') && src.includes("invitedHint"));
+check("creator rooms tracked", src.includes("khras-creator-rooms"));
+check("panel room info readable not JSON", !src.includes("JSON.stringify(d.room.settings)"));
 console.log(passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);
