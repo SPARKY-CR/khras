@@ -3121,7 +3121,7 @@ async function fetchLatestSource() {
   try {
     res = await fetch(UPDATE_SOURCE_URL, { redirect: "manual",
       signal: AbortSignal.timeout(20000),
-      headers: { "Cache-Control": "no-cache" } });
+      headers: { "Cache-Control": "no-cache", "User-Agent": "khras-update" } });
   } catch (e) { return null; }
   if (!res.ok) return null;
   const len = Number(res.headers.get("Content-Length") || 0);
