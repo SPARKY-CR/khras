@@ -2688,8 +2688,6 @@ a{color:#ffb84d}
 <p class="warn" data-t="warn">این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن فقط در حافظه‌ی همین یک درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از تمام‌شدن نصب، توکن را در داشبورد حذف کن؛ برای کار کردن خراس لازم نیست.</p>
 <label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
-<label for="ownerKey" data-t="ownerL">کلید مالک (نصب قدیمی؟ خالی بگذار؛ اولین آپدیت می‌سازدش)</label>
-<input id="ownerKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="khras-owner-...">
 <label for="name" data-t="nameL">نام ورکر</label>
 <input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
@@ -3040,6 +3038,8 @@ a{color:#ffb84d}.top{display:flex;justify-content:space-between;align-items:cent
 <p class="warn" data-t="warn">توکن را فقط همین‌جا، روی ورکر خودت بچسبان. فقط در حافظه‌ی همین درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از آپدیت در داشبورد حذفش کن.</p>
 <label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
+<label for="ownerKey" data-t="ownerL">کلید مالک (نصب قدیمی؟ خالی بگذار؛ اولین آپدیت می‌سازدش)</label>
+<input id="ownerKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="khras-owner-...">
 <label for="name" data-t="nameL">نام ورکر</label>
 <input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
