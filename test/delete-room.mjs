@@ -1,5 +1,5 @@
 // حذف اتاق توسط میزبان: حمله‌ی غیرمیزبان/امضای بد، پاک‌سازی کامل،
-// استفاده‌ی دوباره‌ی کد و رد بازپخش امضا در نشست تازه.
+// سنگ‌قبر همیشگی کد و رد بازپخش امضا در نشست تازه.
 // اجرا آفلاین: node test/delete-room.mjs
 import fs from "node:fs";
 import { CallRoom } from "../src/worker.js";
@@ -143,18 +143,17 @@ async function deleteMsg(idn, hostId, badSig = false) {
     ["settings", "chat", "pwHash", "banned", "hostId", "hostIdentity",
      "approvedPubs", "resumeHashes", "emptySince"]
       .every((k) => !h.store.has(k)));
-  // همان کد، اتاق تازه: نفر اول میزبان تازه با تنظیمات پیش‌فرض است.
+  // کد حذف‌شده سنگ‌قبر دارد: ورود دوباره با همان کد رد می‌شود.
+  check("tombstone stored", h.store.has("tombstone"));
   const fresh = addSocket(h);
   await signedJoin(h, fresh, hostIdn, "میزبان", { e2ee: true, publicRoom: false });
-  const welcome = got(fresh, "welcome")[0];
-  check("code reusable fresh after delete",
-    !!welcome && welcome.host === true && welcome.history.length === 0 &&
-    welcome.settings.locked === false && welcome.settings.maxPeers === 8);
-  // بازپخش امضای حذف نشست قبلی روی نشست تازه اثر ندارد.
-  await send(h, fresh, good);
-  check("delete signature replay in new session rejected",
-    got(fresh, "delete-bad").length === 1 && h.room.peers().length === 1 &&
-    !fresh.closed);
+  check("deleted code cannot recreate room",
+    got(fresh, "room-code-deleted").length === 1 && !got(fresh, "welcome").length &&
+    fresh.closed === 4007 && h.room.peers().length === 0);
+  const plain = addSocket(h);
+  await send(h, plain, { type: "join", name: "مهمان", settings: { e2ee: false } });
+  check("deleted code plain join also rejected",
+    got(plain, "room-code-deleted").length === 1 && plain.closed === 4007);
 }
 
 // رابط: دکمه‌ی حذف فقط میزبان، تأیید جدا، اتاق تازه در لابی و بیشتر، دو زبان.

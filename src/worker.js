@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122205; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122206; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -965,7 +965,7 @@ export class CallRoom {
     }
     if (url.pathname === "/owner-room-info" && request.method === "GET") {
       const settings = sanitizeSettings(await this.ctx.storage.get("settings"));
-      return json({ ok: true, peers: this.peers().length, pending: this.pendingList().length, settings });
+      return json({ ok: true, peers: this.peers().length, pending: this.pendingList().length, settings, deleted: !!(await this.ctx.storage.get("tombstone")) });
     }
     // --- احراز هویت و مجوز API (فقط Worker صدا می‌زند) ---
     if (url.pathname === "/api-auth" && request.method === "POST") {
@@ -1271,6 +1271,9 @@ export class CallRoom {
       if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
       else await closePromise;
     }
+    // سنگ‌قبر کد: کد حذف‌شده برای همیشه بسته می‌ماند و اتاق تازه نمی‌سازد؛
+    // resetRoomState این کلید را پاک نمی‌کند.
+    await this.ctx.storage.put("tombstone", Date.now());
     await this.resetRoomState();
     for (const peer of all) {
       this.send(peer.ws, { type: "room-deleted" });
@@ -1468,6 +1471,11 @@ export class CallRoom {
     if (!att || this._closedHandled.has(att.id)) return;
 
     if (msg.type === "join" && att.name === null) {
+      if (await this.ctx.storage.get("tombstone")) {
+        this.send(ws, { type: "room-code-deleted" });
+        ws.close(4007, "room code deleted");
+        return;
+      }
       if (att.deadline && Date.now() > att.deadline) { ws.close(1013, "join timeout"); return; }
       // منتظرِ بدون میزبان میزبان نمی‌شود؛ پیش از سازنده‌ی تازه بسته می‌شود.
       if (this.peers().length === 0 && this.pendingList().length) {
@@ -4770,10 +4778,10 @@ var STRINGS = {
     qrFailed: "کیو‌آر برای این لینک ساخته نشد؛ لینک یا کد را بفرست.",
     newRoom: "➕ ساخت اتاق تازه", updateKhras: "آپدیت خراس", ownerPanel: "پنل مالک", deleteRoom: "پایان و حذف اتاق برای همه",
     deleteRoomTitle: "حذف اتاق؟",
-    deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.",
+    deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. این کد برای همیشه بسته می‌شه و دیگه اتاق نمی‌سازه؛ برای تماس تازه اتاق تازه بساز.",
     deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
     roomDeleted: "میزبان اتاق رو حذف کرد؛ تماس برای همه تموم شد.",
-    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.", deleteRoomShort: "حذف اتاق", deleteDone: "اتاق حذف شد؛ همین کد حالا یه اتاق تازه و تمیزه.", deleteNotHost: "فقط میزبان یا سازنده‌ی اتاق می‌تونه حذفش کنه.",
+    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.", deleteRoomShort: "حذف اتاق", deleteDone: "اتاق حذف شد و کدش برای همیشه بسته شد؛ اتاق تازه بساز.", roomCodeDeleted: "این اتاق حذف شده و کدش بسته‌ست؛ داری به اتاق تازه می‌ری.", deleteNotHost: "فقط میزبان یا سازنده‌ی اتاق می‌تونه حذفش کنه.",
   },
   en: {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
@@ -4904,10 +4912,10 @@ var STRINGS = {
     qrFailed: "QR could not be made for this link; send the link or code instead.",
     newRoom: "Create a new room", updateKhras: "Update Khras", ownerPanel: "Owner panel", deleteRoom: "End and delete room for everyone",
     deleteRoomTitle: "Delete this room?",
-    deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code can later start a fresh, clean room.",
+    deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code is closed forever and cannot start a room again; create a new room for a new call.",
     deleteCancel: "No, go back", deleteConfirm: "Yes, delete for everyone",
     roomDeleted: "The host deleted the room; the call ended for everyone.",
-    deleteBad: "Room deletion did not verify and was not done.", deleteRoomShort: "Delete room", deleteDone: "Room deleted; this code now starts a fresh, clean room.", deleteNotHost: "Only the host or room creator can delete it.",
+    deleteBad: "Room deletion did not verify and was not done.", deleteRoomShort: "Delete room", deleteDone: "Room deleted and its code is closed forever; create a new room.", roomCodeDeleted: "This room was deleted and its code is closed; taking you to a new room.", deleteNotHost: "Only the host or room creator can delete it.",
   }
 };
 var lang = "fa";
@@ -6455,6 +6463,11 @@ function connectWs(isReconnect) {
       $("pendingSheet").hidden = true;
       setStatusKey("roomDeleted");
       setTimeout(function () { location.href = lobbyUrl(); }, 2600);
+    }
+    else if (msg.type === "room-code-deleted") {
+      cancelPlainWarn(); leaving = true;
+      setStatusKey("roomCodeDeleted");
+      setTimeout(function () { goNewRoom(); }, 3200);
     }
     else if (msg.type === "delete-bad") { setStatusKey("deleteBad"); }
     else if (msg.type === "kicked") {
@@ -8062,7 +8075,7 @@ $("deleteConfirmBtn").onclick = async function () {
         body: JSON.stringify(body) });
       var data = await res.json().catch(function () { return {}; });
       $("deleteSheet").hidden = true;
-      if (res.ok && data.ok) setStatusKey("deleteDone");
+      if (res.ok && data.ok) { setStatusKey("deleteDone"); setTimeout(function(){ goNewRoom(); }, 1600); }
       else setStatusKey(data.error === "not-host" ? "deleteNotHost" : "deleteBad");
     } catch (e) {
       $("deleteSheet").hidden = true;
