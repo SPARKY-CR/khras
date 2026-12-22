@@ -111,7 +111,7 @@ node test/host-settings.mjs https://<your-worker>.workers.dev  # زنده: قو�
 | فقط صدا (کم‌مصرف) | تصویر نه فرستاده می‌شود نه گرفته |
 | چرخوندن دوربین | جلو/پشت بدون قطع تماس |
 | اتصال دوباره‌ی خودکار | قطع شدن شبکه، ورود دوباره به همان اتاق |
-| کنترل میزبان | اولین نفری که وارد اتاق شود میزبان است: تنظیمات پیش از ورود (قفل، حداکثر نفرات، چت)، قفل و بیرون کردن و واگذاری میزبانی؛ غیرمیزبان کنترل‌ها را نمی‌بیند و اگر میزبان بدون واگذاری برود، قدیمی‌ترین عضو میزبان می‌شود |
+| کنترل میزبان | اولین نفری که وارد اتاق شود میزبان است: تنظیمات پیش از ورود (قفل، حداکثر نفرات، چت)، قفل و بیرون کردن و واگذاری میزبانی؛ غیرمیزبان کنترل‌ها را نمی‌بیند و اگر میزبان بدون واگذاری برود، قدیمی‌ترین عضو میزبان می‌شود  پایان و حذف اتاق برای همه با تأیید (تنظیمات، رمز، چت و ممنوعیت‌ها پاک می‌شوند و کد اتاق تازه می‌سازد)؛ دکمه‌ی «اتاق تازه بساز» در لابی و منوی بیشتر کد تازه می‌سازد؛ |
 | PWA | قابل نصب روی گوشی؛ فقط پوسته‌ی برنامه کش می‌شود، نه رسانه و API |
 | رمزنگاری سرتاسری (پیش‌فرض روشن) | دکمه‌اش جلوی چشم در لابی است و میزبان وسط تماس هم از نشان بالای اتاق عوضش می‌کند؛ اتاق خصوصی با تأیید میزبان یا عمومی با ورود مستقیم؛ کلید روی گوشی‌ها می‌ماند و با هر ورود/خروج می‌چرخد؛ رمز اتاق اختیاری |
 | ورود با کد و چیدمان‌ها | ورود با لینک، کد اتاق یا کیو‌آر؛ چیدمان از ۱ تا ۸ نفر (تصویر شناور، شبکه و حالت برجسته برای اشتراک صفحه) |
@@ -246,7 +246,7 @@ The live tests check the page, two clients joining a room, API authentication, I
 | Audio only (data saver) | Video is neither sent nor received |
 | Camera flip | Front/back without dropping the call |
 | Auto-reconnect | Network drops rejoin the same room |
-| Host controls | The first person to enter the room is host: pre-join settings (lock, max participants, chat), lock, remove and hand over host; non-hosts never see the controls, and if the host leaves without handing over, the longest-present member becomes host |
+| Host controls | The first person to enter the room is host: pre-join settings (lock, max participants, chat), lock, remove, hand over host, and end/delete the room for everyone (with confirmation; settings, password, chat and bans are wiped and the code can start a fresh room); a New room button mints a fresh code from the lobby or More menu; non-hosts never see the controls, and if the host leaves without handing over, the longest-present member becomes host |
 | PWA | Installable; only the app shell is cached, never media or API |
 | End-to-end encryption (on by default) | Prominent toggle in the lobby; the host can also switch it mid-call from the room badge; private room with host approval or public room with direct join; keys stay on phones and rotate on every join/leave; optional room password |
 | Join by code & layouts | Join by link, room code, or QR; layouts for 1–8 people (floating self-view, grid, and spotlight for screen sharing) |

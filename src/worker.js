@@ -218,6 +218,10 @@ function settingsSigPayload(room, e2ee, publicRoom, nonce, ts) {
   return "khras-settings-v1\n" + room + "\n" + (e2ee ? "1" : "0") + "\n" +
     (publicRoom ? "1" : "0") + "\n" + nonce + "\n" + ts;
 }
+// حذف اتاق به نشست میزبان بسته است؛ بازپخش امضا در اتاق/نشست تازه اثر ندارد.
+function deleteRoomSigPayload(room, hostId, nonce, ts) {
+  return "khras-delete-room-v1\n" + room + "\n" + hostId + "\n" + nonce + "\n" + ts;
+}
 function joinSigPayload(room, name, pubKey, nonce, ts) {
   return "khras-join-v1\n" + room + "\n" + name + "\n" + pubKey + "\n" + nonce + "\n" + ts;
 }
@@ -573,7 +577,7 @@ export class CallRoom {
   // (قفل/رمز/تأییدها/ممنوع‌ها) به اتاق بعدی نرسد.
   async resetRoomState() {
     for (const key of ["settings", "hostId", "locked", "chat", "pwHash",
-                       "pwAttempts", "approvedPubs", "approvedPlain", "approvedIdentity", "resumeHashes", "banned", "rejectCooldown", "hostIdentity", "hostPub"]) {
+                       "pwAttempts", "approvedPubs", "approvedPlain", "approvedIdentity", "resumeHashes", "banned", "rejectCooldown", "hostIdentity", "hostPub", "emptySince"]) {
       await this.ctx.storage.delete(key);
     }
   }
@@ -1342,7 +1346,7 @@ export class CallRoom {
     const att0 = ws.deserializeAttachment();
     if (att0 && this._closedHandled.has(att0.id)) return;
     const lockedTypes = ["join", "approve", "reject", "kick", "transfer-host",
-                         "settings", "lock", "set-password", "e2ee-epoch"];
+                         "settings", "lock", "set-password", "e2ee-epoch", "delete-room"];
     const knownTypes = lockedTypes.concat(["ping", "chat", "reaction", "hand",
       "state", "e2ee-epoch", "e2ee-plain", "e2ee-epoch-ack",
       "e2ee-epoch-request"]);
@@ -2092,6 +2096,51 @@ export class CallRoom {
       this.broadcast({ type: "host-changed", hostId: target.att.id, name: target.att.name });
       await this.notifyHostQueue();
       await this.sendUsageToHost();
+      return;
+    }
+
+    if (msg.type === "delete-room") {
+      // پایان برای همه (مثل Meet/Jitsi) + پاک‌سازی کامل وضعیت اتاق:
+      // فقط میزبان حاضر؛ هویت‌دار باید با هویت دستگاهش امضا کند.
+      if (!att.host) { this.send(ws, { type: "forbidden" }); return; }
+      const hostTimes = this.rateOk(att, "hostTimes", 120, 60000);
+      if (!hostTimes) return;
+      this.setAtt(ws, Object.assign({}, ws.deserializeAttachment() || att, { hostTimes }));
+      if (att.identityPub) {
+        const ts = msg.deleteTs;
+        const sigOk = !!(att.room &&
+          typeof msg.deleteNonce === "string" && NONCE_RE.test(msg.deleteNonce) &&
+          Number.isInteger(ts) && Math.abs(Date.now() - ts) <= JOIN_SIG_WINDOW_MS &&
+          await verifyIdentitySig(att.identityPub, msg.deleteSig,
+            deleteRoomSigPayload(att.room, att.id, msg.deleteNonce, ts)));
+        if (!sigOk) { this.send(ws, { type: "delete-bad" }); return; }
+      }
+      // همه‌ی سوکت‌های این اتاق (حاضر، منتظر و در حال ورود) بسته می‌شوند تا
+      // کسی وسط حذف با وضعیت کهنه نماند؛ کد بعداً اتاق تازه‌ی تمیزی می‌سازد.
+      const all = [];
+      for (const sock of this.ctx.getWebSockets()) {
+        const a = sock.deserializeAttachment();
+        if (a && a.id && !this._closedHandled.has(a.id)) all.push({ ws: sock, att: a });
+      }
+      for (const peer of all) {
+        this._closedHandled.add(peer.att.id);
+        this._leftBroadcast.add(peer.att.id);
+        this.setAtt(peer.ws, Object.assign({}, peer.att, { token: null, tokenExp: 0 }));
+      }
+      for (const peer of all) {
+        if (peer.att.name !== null && !peer.att.pending && peer.att.media &&
+            peer.att.lastAccrue) {
+          await this.accrue(Math.max(0, (Date.now() - peer.att.lastAccrue) / 60000));
+        }
+        const closePromise = this.closeSfuTracks(peer.att);
+        if (this.ctx.waitUntil) this.ctx.waitUntil(closePromise);
+        else await closePromise;
+      }
+      await this.resetRoomState();
+      for (const peer of all) {
+        this.send(peer.ws, { type: "room-deleted" });
+        try { peer.ws.close(4006, "room deleted"); } catch (e) {}
+      }
       return;
     }
 
@@ -3320,6 +3369,9 @@ var KhrasE2EE = (function () {
     return "khras-settings-v1\\n" + room + "\\n" + (e2ee ? "1" : "0") + "\\n" +
       (publicRoom ? "1" : "0") + "\\n" + nonce + "\\n" + ts;
   }
+  function deleteRoomSigPayload(room, hostId, nonce, ts) {
+    return "khras-delete-room-v1\\n" + room + "\\n" + hostId + "\\n" + nonce + "\\n" + ts;
+  }
   // بسته‌بندی کلید دوره با AAD کامل (اتاق/فرستنده/گیرنده/دوره/شماره)؛
   // بسته‌ی جابه‌جا‌شده بین نفرات یا دوره‌ها باز نمی‌شود.
   function epochWrapAad(ctx) {
@@ -3441,7 +3493,7 @@ var KhrasE2EE = (function () {
     validPub: validPub, canonicalCoord: canonicalCoord,
     verifySettingsChange: verifySettingsChange,
     joinSigPayload: joinSigPayload, epochSigPayload: epochSigPayload,
-    settingsSigPayload: settingsSigPayload,
+    settingsSigPayload: settingsSigPayload, deleteRoomSigPayload: deleteRoomSigPayload,
     wrapEpochKey: wrapEpochKey, unwrapEpochKey: unwrapEpochKey,
     roomVerifyCode: roomVerifyCode,
     signIdentity: signIdentity, verifyIdentity: verifyIdentity,
@@ -3535,6 +3587,7 @@ const PAGE = `<!doctype html>
       <input id="name" data-i18n-ph="namePh" data-i18n-aria="namePh" aria-label="اسمت (اختیاری)" placeholder="اسمت (اختیاری)" maxlength="24" autocomplete="name" enterkeyhint="go">
       <button class="primary" id="joinBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span data-i18n="joinBtn">ورود به تماس</span></button>
       <p id="roomHint"><button type="button" id="lobbySettingsBtn"><span data-i18n="roomSettings">تنظیمات اتاق</span></button></p>
+      <button type="button" id="newRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button>
       <button type="button" id="codeToggle" aria-expanded="false" aria-controls="joinByCode"><span data-i18n="otherRoom">اتاق دیگه‌ای داری؟</span></button>
       <div id="joinByCode">
         <input id="codeInput" data-i18n-ph="codePh" data-i18n-aria="codePh" aria-label="کد اتاق یا لینک دعوت" aria-describedby="codeError" placeholder="کد اتاق یا لینک دعوت" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" dir="ltr">
@@ -3607,6 +3660,8 @@ const PAGE = `<!doctype html>
       <button id="usageToggleBtn" hidden><span data-i18n="usageBadgeLabel">نشان مصرف</span><span class="st" id="usageToggleState"></span></button>
       <button id="lockBtn" hidden><span data-i18n="lockRoom">قفل اتاق</span><span class="st" id="lockState"></span></button>
       <button id="hostSettingsBtn" hidden><span data-i18n="roomSettings">تنظیمات اتاق</span><span class="st" id="hostSettingsState"></span></button>
+      <button id="moreNewRoomBtn"><span data-i18n="newRoom">اتاق تازه بساز</span></button>
+      <button id="deleteRoomBtn" class="danger" hidden><span data-i18n="deleteRoom">پایان و حذف اتاق برای همه</span></button>
     </div>
     <div class="sectLabel" data-i18n="people">شرکت‌کننده‌ها</div>
     <div id="peopleList"></div>
@@ -3661,6 +3716,18 @@ const PAGE = `<!doctype html>
     <div class="actions mt12">
       <button id="passwordGo" class="amber"><span data-i18n="passwordGo">ورود با رمز</span></button>
       <button id="passwordCancel" class="ghost"><span data-i18n="pendingCancel">لغو و برگشت</span></button>
+    </div>
+  </div>
+</div>
+<div id="deleteSheet" class="sheetWrap" hidden>
+  <div class="backdrop" id="deleteBackdrop"></div>
+  <div class="sheet" role="alertdialog" aria-modal="true" data-i18n-aria="deleteRoomTitle" aria-label="حذف اتاق؟">
+    <div class="handle"></div>
+    <h3 data-i18n="deleteRoomTitle">حذف اتاق؟</h3>
+    <p class="hint" data-i18n="deleteRoomText">تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.</p>
+    <div class="actions">
+      <button id="deleteCancelBtn" class="amber"><span data-i18n="deleteCancel">نه، برگرد</span></button>
+      <button id="deleteConfirmBtn" class="danger"><span data-i18n="deleteConfirm">آره، برای همه حذف کن</span></button>
     </div>
   </div>
 </div>
@@ -3829,6 +3896,12 @@ var STRINGS = {
     plainChatBadge: "⚠️ بدون رمزنگاری",
     passwordChangedPending: "رمز اتاق عوض شد؛ با رمز تازه دوباره وارد شو.",
     qrFailed: "کیو‌آر برای این لینک ساخته نشد؛ لینک یا کد را بفرست.",
+    newRoom: "اتاق تازه بساز", deleteRoom: "پایان و حذف اتاق برای همه",
+    deleteRoomTitle: "حذف اتاق؟",
+    deleteRoomText: "تماس برای همه تموم می‌شه و تنظیمات، رمز، چت و ممنوعیت‌های این اتاق پاک می‌شن. همین کد بعداً یه اتاق تازه و تمیز می‌سازه.",
+    deleteCancel: "نه، برگرد", deleteConfirm: "آره، برای همه حذف کن",
+    roomDeleted: "میزبان اتاق رو حذف کرد؛ تماس برای همه تموم شد.",
+    deleteBad: "حذف اتاق تأیید نشد و انجام نشد.",
   },
   en: {
     title: "Khras — group call room", appName: "Khras", tagline: "Our own group call room",
@@ -3957,6 +4030,12 @@ var STRINGS = {
     plainChatBadge: "⚠️ unencrypted",
     passwordChangedPending: "The room password changed; rejoin with the new password.",
     qrFailed: "QR could not be made for this link; send the link or code instead.",
+    newRoom: "Create a new room", deleteRoom: "End and delete room for everyone",
+    deleteRoomTitle: "Delete this room?",
+    deleteRoomText: "The call ends for everyone and this room's settings, password, chat and bans are wiped. This code can later start a fresh, clean room.",
+    deleteCancel: "No, go back", deleteConfirm: "Yes, delete for everyone",
+    roomDeleted: "The host deleted the room; the call ended for everyone.",
+    deleteBad: "Room deletion did not verify and was not done.",
   }
 };
 var lang = "fa";
@@ -4956,6 +5035,7 @@ function syncMore() {
   lb.setAttribute("aria-pressed", roomLocked ? "true" : "false");
   $("lockState").textContent = roomLocked ? t("on") : t("off");
   $("hostSettingsBtn").hidden = !isHost;
+  $("deleteRoomBtn").hidden = !isHost;
   $("hostSettingsState").textContent =
     t("maxPeople") + ": " + (roomSettings ? roomSettings.maxPeers : 8);
   $("moreHint").textContent = isHost ? t("youAreHost") : "";
@@ -5479,6 +5559,16 @@ function connectWs(isReconnect) {
       setStatusKey(msg.type === "host-away" ? "hostAway" : "idleTimeout");
       setTimeout(function () { location.href = lobbyUrl(); }, 3200);
     }
+    else if (msg.type === "room-deleted") {
+      cancelPlainWarn();
+      kickedOut = true; leaving = true;
+      try { localStorage.removeItem("khras-resume:" + room); sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
+      $("deleteSheet").hidden = true; $("moreSheet").hidden = true;
+      $("pendingSheet").hidden = true;
+      setStatusKey("roomDeleted");
+      setTimeout(function () { location.href = lobbyUrl(); }, 2600);
+    }
+    else if (msg.type === "delete-bad") { setStatusKey("deleteBad"); }
     else if (msg.type === "kicked") {
       kickedOut = true; leaving = true;
       try { localStorage.removeItem("khras-resume:" + room); sessionStorage.removeItem("khras-resume:" + room); } catch (e) {}
@@ -7037,6 +7127,42 @@ $("nativeShareBtn").onclick = async function () {
 $("shareBtn").onclick = openShare;
 $("inviteBtn").onclick = openShare;
 $("leaveBtn").onclick = function () { leaving = true; location.reload(); };
+function goNewRoom() {
+  var n = $("name") ? $("name").value.trim() : "";
+  if (n) { try { localStorage.setItem("tamas-name", n); } catch (e) {} }
+  var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", code = "";
+  var rnd = new Uint32Array(12); crypto.getRandomValues(rnd);
+  for (var i = 0; i < 12; i++) code += chars[rnd[i] % chars.length];
+  leaving = true;
+  location.href = location.pathname + "?room=" + code;
+}
+$("newRoomBtn").onclick = goNewRoom;
+$("moreNewRoomBtn").onclick = goNewRoom;
+$("deleteRoomBtn").onclick = function () {
+  if (!isHost) return;
+  $("moreSheet").hidden = true;
+  $("deleteSheet").hidden = false;
+  $("deleteCancelBtn").focus();
+};
+$("deleteBackdrop").onclick = function () { $("deleteSheet").hidden = true; };
+$("deleteCancelBtn").onclick = function () { $("deleteSheet").hidden = true; };
+$("deleteConfirmBtn").onclick = async function () {
+  if (!isHost || !ws || ws.readyState !== 1) return;
+  $("deleteConfirmBtn").disabled = true;
+  var out = { type: "delete-room" };
+  if (e2eeIdentity && e2eeIdentity.signingKey) {
+    try {
+      var nonce = KhrasE2EE.b64uEncode(crypto.getRandomValues(new Uint8Array(16)));
+      var ts = Date.now();
+      out.deleteNonce = nonce; out.deleteTs = ts;
+      out.deleteSig = await KhrasE2EE.signIdentity(
+        e2eeIdentity.signingKey,
+        KhrasE2EE.deleteRoomSigPayload(room, myId, nonce, ts));
+    } catch (e) { /* سرور حذف بی‌امضای هویت‌دار را رد می‌کند */ }
+  }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(out));
+  else $("deleteConfirmBtn").disabled = false;
+};
 `;
 const APP_CSS = `
   @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-FD-Regular.woff2) format("woff2"); font-weight:400; font-display:swap; }
@@ -7326,6 +7452,10 @@ const APP_CSS = `
               width:100%; padding:14px; border-radius:16px; font-size:15px; font-weight:700;
               background:#181818; border:1px solid var(--line); }
   .actions button.amber { background:var(--amber); color:var(--amber-ink); border-color:var(--amber); }
+  .actions button.danger { background:#3a1512; color:#ff8a7a; border-color:rgba(255,107,94,.55); }
+  #newRoomBtn { align-self:center; background:rgba(10,10,10,.78); color:var(--amber);
+                border:1px solid rgba(255,184,77,.55); border-radius:999px;
+                padding:10px 18px; min-height:44px; font-weight:800; }
   .actions button.active { border-color:var(--amber); color:var(--amber); background:rgba(255,184,77,.1); }
   .actions button.ghost { background:transparent; border-color:transparent; color:var(--mist); padding:10px; }
   .actions button .st { margin-inline-start:auto; font-size:12.5px; color:var(--mist); font-weight:600; }
