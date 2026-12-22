@@ -120,7 +120,8 @@ function setupReq(body, headers = {}) {
     .map((c) => c.body.name);
   check("secrets set TURN first, SFU last",
     JSON.stringify(secretNames) ===
-    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "SFU_APP_ID", "SFU_APP_SECRET"]));
+    JSON.stringify(["TURN_KEY_ID", "TURN_KEY_SECRET", "OWNER_KEY_HASH", "SFU_APP_ID", "SFU_APP_SECRET"]));
+  check("owner key shown once at setup", typeof data.ownerKey === "string" && data.ownerKey.startsWith("khras-owner-"));
   check("all CF calls carry the pasted token only",
     calls.every((c) => c.auth === "Bearer " + TOKEN));
   check("token never echoed in response", !JSON.stringify(data).includes(TOKEN));

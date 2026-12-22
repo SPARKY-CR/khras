@@ -5,6 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
+const KHRAS_VERSION = 2026122201; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -2687,12 +2688,15 @@ a{color:#ffb84d}
 <p class="warn" data-t="warn">این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن فقط در حافظه‌ی همین یک درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از تمام‌شدن نصب، توکن را در داشبورد حذف کن؛ برای کار کردن خراس لازم نیست.</p>
 <label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
 <input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
+<label for="ownerKey" data-t="ownerL">کلید مالک (نصب قدیمی؟ خالی بگذار؛ اولین آپدیت می‌سازدش)</label>
+<input id="ownerKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="khras-owner-...">
 <label for="name" data-t="nameL">نام ورکر</label>
 <input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
 <input id="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" data-t-ph="accountPh" placeholder="اختیاری">
 <button id="go" type="submit" data-t="go">بساز و راه بینداز</button>
 <div id="msg" role="status" aria-live="polite"></div>
+<p class="warn" id="ownerKeyBox" hidden></p>
 <p><a id="openKhras" href="/" hidden data-t="openKhras">باز کردن خراس</a></p>
 </form>
 <p data-t="alt">راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.</p>
@@ -2765,6 +2769,8 @@ document.getElementById("setupForm").addEventListener("submit",async function(ev
     var data=await res.json().catch(function(){return{};});
     if(res.ok&&data.ok){
       msg.className="ok";msg.textContent=t.done;
+      if(data.ownerKey){var okb=document.getElementById("ownerKeyBox");okb.hidden=false;
+        okb.textContent=(lang==="fa"?"کلید مالک (فقط همین یک بار دیده می‌شود؛ نگهش دار، برای آپدیت لازم است): ":"Owner key (shown only once; keep it, needed for updates): ")+data.ownerKey;}
       // خودکار منتقل نمی‌شویم: اول توکن حذف شود، بعد کاربر خودش باز کند.
       var open=document.getElementById("openKhras"),tries=0;
       (function poll(){
@@ -2827,6 +2833,20 @@ function pickField(result, keys) {
     if (typeof result[k] === "string" && result[k]) return result[k];
   }
   return "";
+}
+
+
+function generateOwnerKey() {
+  const b = new Uint8Array(24); crypto.getRandomValues(b);
+  let bin = ""; for (const x of b) bin += String.fromCharCode(x);
+  return "khras-owner-" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function ownerKeyHash(key) { return sha256Hex("khras-owner-key:" + key); }
+async function ownerKeyOk(env, provided) {
+  const stored = env && typeof env.OWNER_KEY_HASH === "string" ? env.OWNER_KEY_HASH.trim() : "";
+  if (!stored) return null; // نصب قدیمی: هنوز کلید مالک ندارد
+  if (typeof provided !== "string" || provided.length < 20 || provided.length > 100) return false;
+  return timingSafeEqualHex(await ownerKeyHash(provided.trim()), stored);
 }
 
 let setupInFlight = false;
@@ -2954,6 +2974,8 @@ async function handleSetup(request, env, url) {
         "/calls/turn_keys/" + encodeURIComponent(turnId));
       if (d.ok) turnId = ""; else orphanTurn = turnId;
     }
+    const ownerKey = generateOwnerKey();
+    secrets.push(["OWNER_KEY_HASH", await ownerKeyHash(ownerKey)]);
     // SFU آخر گذاشته می‌شود: لحظه‌ی قفل‌شدن راه‌اندازی همان آخرین قدم است.
     secrets.push(["SFU_APP_ID", sfuId], ["SFU_APP_SECRET", sfuSecret]);
     for (const [secretName, secretText] of secrets) {
@@ -2967,11 +2989,273 @@ async function handleSetup(request, env, url) {
           : "secret-set-failed-cleanup" }, 502);
       }
     }
-    return json({ ok: true, turn: !!(turnId && turnSecret && !orphanTurn),
+    return json({ ok: true, ownerKey, turn: !!(turnId && turnSecret && !orphanTurn),
       ...(orphanTurn ? { orphanTurn } : {}) });
   } finally {
     setupInFlight = false;
   }
+}
+
+
+// --- آپدیت آسان داخل خود ورکر ---
+// مالک در /update توکن کم‌اجازه‌اش را فقط به ورکر خودش می‌دهد؛ ورکر آخرین
+// src/worker.js را از ریپوی رسمی می‌گیرد و خودش را با keep_bindings دوباره
+// دیپلوی می‌کند تا secretها و Durable Object بمانند. توکن ذخیره/لاگ نمی‌شود.
+const UPDATE_SOURCE_URL =
+  "https://raw.githubusercontent.com/SPARKY-CR/khras/main/src/worker.js";
+const UPDATE_PAGE = `<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خراس — آپدیت</title><style>
+@font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Regular.woff2) format("woff2");font-weight:400}
+@font-face{font-family:Vazirmatn;src:url(/fonts/Vazirmatn-FD-Bold.woff2) format("woff2");font-weight:700}
+*{box-sizing:border-box}html[lang=en] body{font-family:system-ui,sans-serif}
+body{margin:0;background:#000;color:#f5f5f5;font-family:Vazirmatn,Tahoma,sans-serif;line-height:1.9}
+main{max-width:560px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:26px;margin:8px 0 4px}h1 .amber{color:#ffb84d}p{color:#c9c9c9;margin:8px 0}
+.card{background:#111;border:1px solid #2a2a2a;border-radius:20px;padding:20px;margin-top:18px}
+label{display:block;font-weight:700;margin:14px 0 6px}
+input{width:100%;background:#000;border:1px solid #3a3a3a;border-radius:12px;color:#f5f5f5;padding:12px;font:inherit;direction:ltr;text-align:left}
+input:focus{outline:2px solid #ffb84d;border-color:transparent}
+button{width:100%;margin-top:20px;background:#ffb84d;color:#000;border:0;border-radius:14px;padding:14px;font:inherit;font-weight:700;font-size:17px;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}.lang{background:none;border:1px solid #3a3a3a;color:#f5f5f5;width:auto;padding:6px 16px;border-radius:999px;margin:0;font-size:14px}
+ul{margin:6px 0;padding-inline-start:22px;color:#c9c9c9}
+.warn{border:1px solid rgba(255,184,77,.5);border-radius:14px;padding:12px 14px;color:#ffd9a0}
+#msg{margin-top:14px;min-height:28px}#msg.err{color:#ff8a80}#msg.ok{color:#9be29b}
+a{color:#ffb84d}.top{display:flex;justify-content:space-between;align-items:center}
+.ver{display:flex;gap:10px;flex-wrap:wrap}.ver span{background:#000;border:1px solid #3a3a3a;border-radius:999px;padding:4px 14px}
+</style></head><body><main>
+<div class="top"><strong data-t="brand">خراس</strong>
+<button class="lang" id="langBtn" type="button">English</button></div>
+<h1 data-t="h1">آپدیت <span class="amber">خراس</span></h1>
+<p data-t="lead">همین ورکر آخرین نسخه را از ریپوی رسمی می‌گیرد و خودش را آپدیت می‌کند؛ کلیدها، اتاق‌ها و تنظیمات می‌مانند.</p>
+<div class="ver"><span><span data-t="cur">نسخه‌ی فعلی</span>: <b id="curVer">__VERSION__</b></span>
+<span><span data-t="latest">آخرین نسخه</span>: <b id="latestVer">…</b></span></div>
+<form class="card" id="updateForm">
+<p data-t="tokenH"><b>۱) توکن کم‌اجازه بساز</b> با همین سه اجازه، فقط برای همین حساب و کوتاه‌ترین انقضا:</p>
+<ul><li dir="ltr" style="text-align:left">Workers Scripts: Edit</li>
+<li dir="ltr" style="text-align:left">Calls: Edit (Cloudflare Realtime)</li>
+<li dir="ltr" style="text-align:left">Account Settings: Read</li></ul>
+<p><a href="https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20update" target="_blank" rel="noopener" data-t="dashLink">ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)</a></p>
+<p class="warn" data-t="warn">توکن را فقط همین‌جا، روی ورکر خودت بچسبان. فقط در حافظه‌ی همین درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از آپدیت در داشبورد حذفش کن.</p>
+<label for="token" data-t="tokenL">۲) توکن را اینجا بچسبان</label>
+<input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Cloudflare API token">
+<label for="name" data-t="nameL">نام ورکر</label>
+<input id="name" type="text" autocomplete="off" spellcheck="false" value="__WORKER_NAME__">
+<label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
+<input id="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="optional">
+<button id="go" type="submit" data-t="go">آپدیت کن</button>
+<div id="msg" role="status" aria-live="polite"></div>
+<p class="warn" id="ownerKeyBox" hidden></p>
+<p><a href="/" data-t="openKhras">باز کردن خراس</a></p>
+</form></main><script>
+var T={fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس — آپدیت",brand:"خراس",
+h1:'آپدیت <span class="amber">خراس</span>',lead:"همین ورکر آخرین نسخه را از ریپوی رسمی می‌گیرد و خودش را آپدیت می‌کند؛ کلیدها، اتاق‌ها و تنظیمات می‌مانند.",
+cur:"نسخه‌ی فعلی",latest:"آخرین نسخه",
+tokenH:"<b>۱) توکن کم‌اجازه بساز</b> با همین سه اجازه، فقط برای همین حساب و کوتاه‌ترین انقضا:",
+dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
+warn:"توکن را فقط همین‌جا، روی ورکر خودت بچسبان. فقط در حافظه‌ی همین درخواست می‌ماند؛ ذخیره و لاگ نمی‌شود. بعد از آپدیت در داشبورد حذفش کن.",
+tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",
+go:"آپدیت کن",openKhras:"باز کردن خراس",ownerL:"کلید مالک (نصب قدیمی؟ خالی بگذار؛ اولین آپدیت می‌سازدش)",working:"در حال آپدیت…",
+done:"تمام شد! خراس آپدیت شد. توکن را در داشبورد حذف کن.",
+uptodate:"همین حالا آخرین نسخه‌ای؛ آپدیتی لازم نیست.",
+errs:{"bad-token-format":"شکل توکن درست نیست.","token-rejected":"کلادفلر توکن را قبول نکرد؛ اجازه‌ها را بررسی کن.",
+"multiple-accounts":"توکن چند حساب دارد؛ شناسه‌ی حساب را وارد کن.","account-not-in-token":"این حساب جزو توکن نیست.",
+"script-not-found":"ورکری با این نام پیدا نشد.","name-mismatch":"نام ورکر با نشانی صفحه یکی نیست.",
+"bad-name":"نام ورکر معتبر نیست.","bad-account":"شناسه‌ی حساب معتبر نیست.","no-account":"توکن هیچ حسابی نمی‌بیند.",
+"rate-limited":"تلاش زیاد شد؛ چند دقیقه صبر کن.","update-busy":"یک آپدیت دیگر در حال انجام است.",
+"bad-origin":"صفحه را از نشانی خود ورکر باز کن.","bad-owner-key":"کلید مالک درست نیست.","source-failed":"گرفتن نسخه‌ی تازه از گیت‌هاب ناموفق بود؛ کمی بعد تلاش کن.",
+"deploy-failed":"آپدیت روی کلادفلر ناموفق بود؛ نسخه‌ی قبلی سر جایش است.","cf-error":"کلادفلر پاسخ نامنتظره داد."},
+generic:"ناموفق بود؛ دوباره تلاش کن."},
+en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — update",brand:"Khras",
+h1:'Update <span class="amber">Khras</span>',lead:"This Worker fetches the latest version from the official repo and updates itself; keys, rooms and settings stay.",
+cur:"Current version",latest:"Latest version",
+tokenH:"<b>1) Create a least-privilege token</b> with these three permissions, scoped to this account, shortest expiry:",
+dashLink:"Create the token with these permissions pre-selected",
+warn:"Paste the token only here, on your own Worker. It stays only in this request's memory; never stored or logged. Delete it in the dashboard after updating.",
+tokenL:"2) Paste the token here",nameL:"Worker name",accountL:"Account ID (only if the token covers several accounts)",
+go:"Update now",openKhras:"Open Khras",ownerL:"Owner key (old install? leave empty; first update creates it)",working:"Updating…",
+done:"Done! Khras is updated. Delete the token in the dashboard.",
+uptodate:"Already on the latest version; no update needed.",
+errs:{"bad-token-format":"That does not look like a token.","token-rejected":"Cloudflare rejected the token; check its permissions.",
+"multiple-accounts":"Token covers several accounts; enter the account ID.","account-not-in-token":"That account is not covered by this token.",
+"script-not-found":"No Worker with that name.","name-mismatch":"Worker name does not match this page's address.",
+"bad-name":"Invalid worker name.","bad-account":"Invalid account ID.","no-account":"The token sees no account.",
+"rate-limited":"Too many attempts; wait a few minutes.","update-busy":"Another update is running.",
+"bad-origin":"Open this page from your Worker URL.","bad-owner-key":"Wrong owner key.","source-failed":"Fetching the new version from GitHub failed; try again shortly.",
+"deploy-failed":"Updating on Cloudflare failed; the previous version is untouched.","cf-error":"Cloudflare gave an unexpected answer."},
+generic:"It failed; please try again."}};
+var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
+function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;
+document.title=t.title;document.getElementById("langBtn").textContent=t.btn;
+document.querySelectorAll("[data-t]").forEach(function(el){el.innerHTML=t[el.getAttribute("data-t")];});
+try{localStorage.setItem("khras-lang",lang)}catch(e){}}
+document.getElementById("langBtn").addEventListener("click",function(){lang=lang==="fa"?"en":"fa";apply();});
+apply();
+fetch("/api/update/check",{cache:"no-store"}).then(function(r){return r.json();})
+.then(function(d){if(d&&d.latest)document.getElementById("latestVer").textContent=d.latest;}).catch(function(){});
+document.getElementById("updateForm").addEventListener("submit",async function(ev){
+ev.preventDefault();var btn=document.getElementById("go"),msg=document.getElementById("msg"),t=T[lang];
+var token=document.getElementById("token").value.trim();document.getElementById("token").value="";
+btn.disabled=true;msg.className="";msg.textContent=t.working;
+try{var res=await fetch("/api/update",{method:"POST",signal:AbortSignal.timeout(120000),
+headers:{"Content-Type":"application/json"},body:JSON.stringify({token:token,ownerKey:document.getElementById("ownerKey").value.trim(),
+name:document.getElementById("name").value.trim(),
+accountId:document.getElementById("account").value.trim()})});
+var data=await res.json().catch(function(){return{};});
+document.getElementById("ownerKey").value="";
+if(res.ok&&data.ok){msg.className="ok";msg.textContent=data.upToDate?t.uptodate:t.done;
+if(data.ownerKey){var okb=document.getElementById("ownerKeyBox");okb.hidden=false;
+okb.textContent=(lang==="fa"?"کلید مالک تازه (فقط همین یک بار؛ نگهش دار): ":"New owner key (shown only once; keep it): ")+data.ownerKey;}
+if(data.latest)document.getElementById("latestVer").textContent=data.latest;}
+else{msg.className="err";msg.textContent=t.errs[data.error]||t.generic;btn.disabled=false;}
+}catch(e){msg.className="err";msg.textContent=t.generic;btn.disabled=false;}});
+</script></body></html>`;
+
+function parseKhrasVersion(src) {
+  const m = /const KHRAS_VERSION = (\d{10});/.exec(src || "");
+  return m ? Number(m[1]) : 0;
+}
+async function fetchLatestSource() {
+  let res;
+  try {
+    res = await fetch(UPDATE_SOURCE_URL, { redirect: "manual",
+      signal: AbortSignal.timeout(20000),
+      headers: { "Cache-Control": "no-cache" } });
+  } catch (e) { return null; }
+  if (!res.ok) return null;
+  const len = Number(res.headers.get("Content-Length") || 0);
+  if (len > 3000000) return null;
+  const src = await res.text().catch(() => "");
+  if (!src || src.length > 3000000 || !src.includes("export class CallRoom") ||
+      !src.includes("export default") || !parseKhrasVersion(src)) return null;
+  return src;
+}
+let updateInFlight = false;
+async function handleUpdateCheck(request, env) {
+  if (!(await rateLimit(env, "updchk:" + (await ipHash(request)), 30, 600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const src = await fetchLatestSource();
+  return json({ ok: !!src, current: KHRAS_VERSION,
+    latest: src ? parseKhrasVersion(src) : null,
+    updateAvailable: !!src && parseKhrasVersion(src) > KHRAS_VERSION });
+}
+async function handleUpdate(request, env, url) {
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== url.origin) return json({ ok: false, error: "bad-origin" }, 403);
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site && site !== "same-origin") return json({ ok: false, error: "bad-origin" }, 403);
+  if ((request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase()
+      !== "application/json") return json({ ok: false, error: "bad-content-type" }, 415);
+  if (updateInFlight) return json({ ok: false, error: "update-busy" }, 409);
+  if (!(await rateLimit(env, "update:" + (await ipHash(request)), 5, 600000, true)) ||
+      !(await rateLimit(env, "update:global", 20, 3600000, true))) {
+    return json({ ok: false, error: "rate-limited" }, 429);
+  }
+  const parsed = await readJsonBody(request, 4096);
+  if (!parsed.ok) return json({ ok: false, error: "bad-body" }, parsed.status);
+  const token = typeof parsed.body.token === "string" ? parsed.body.token.trim() : "";
+  if (!SETUP_TOKEN_RE.test(token)) return json({ ok: false, error: "bad-token-format" }, 400);
+  const hostLabel = url.hostname.endsWith(".workers.dev")
+    ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
+  const name = typeof parsed.body.name === "string" && parsed.body.name.trim()
+    ? parsed.body.name.trim() : hostLabel;
+  if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
+  if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
+  const wantAccount = typeof parsed.body.accountId === "string"
+    ? parsed.body.accountId.trim() : "";
+  if (wantAccount && !SETUP_ACCOUNT_RE.test(wantAccount)) {
+    return json({ ok: false, error: "bad-account" }, 400);
+  }
+  const ownerState = await ownerKeyOk(env, parsed.body.ownerKey);
+  if (ownerState === false) return json({ ok: false, error: "bad-owner-key" }, 403);
+  if (updateInFlight) return json({ ok: false, error: "update-busy" }, 409);
+  updateInFlight = true;
+  try {
+    const src = await fetchLatestSource();
+    if (!src) return json({ ok: false, error: "source-failed" }, 502);
+    const latest = parseKhrasVersion(src);
+    if (latest <= KHRAS_VERSION && ownerState === true) {
+      return json({ ok: true, upToDate: true, current: KHRAS_VERSION, latest });
+    }
+    const accounts = await cfApi(token, "GET", "/accounts?per_page=50");
+    if (!accounts.ok && (accounts.status === 401 || accounts.status === 403 ||
+        !wantAccount)) return json({ ok: false, error: "token-rejected" }, 401);
+    const list = ((accounts.data && accounts.data.result) || [])
+      .map((a) => a && a.id).filter((id) => SETUP_ACCOUNT_RE.test(id || ""));
+    let accountId = "";
+    if (wantAccount) {
+      const paged = list.length >= 50 ||
+        ((accounts.data && accounts.data.result_info &&
+          accounts.data.result_info.total_pages) > 1);
+      if (list.length && !paged && !list.includes(wantAccount)) {
+        return json({ ok: false, error: "account-not-in-token" }, 400);
+      }
+      accountId = wantAccount;
+    } else if (list.length === 1) accountId = list[0];
+    else if (list.length === 0) return json({ ok: false, error: "no-account" }, 400);
+    else return json({ ok: false, error: "multiple-accounts" }, 400);
+    const script = await cfApi(token, "GET",
+      "/accounts/" + accountId + "/workers/scripts/" + encodeURIComponent(name));
+    if (script.status === 401 || script.status === 403) {
+      return json({ ok: false, error: "token-rejected" }, 401);
+    }
+    if (script.status === 404) return json({ ok: false, error: "script-not-found" }, 400);
+    if (script.status !== 200) return json({ ok: false, error: "cf-error" }, 502);
+    let newOwnerKey = "";
+    if (latest > KHRAS_VERSION) {
+    const metadata = {
+      main_module: "worker.js",
+      compatibility_date: "2026-12-01",
+      bindings: [{ type: "durable_object_namespace", name: "ROOMS",
+        class_name: "CallRoom" }],
+      keep_bindings: ["secret_text"],
+    };
+    const form = new FormData();
+    form.append("metadata", new Blob([JSON.stringify(metadata)],
+      { type: "application/json" }));
+    form.append("worker.js", new Blob([src],
+      { type: "application/javascript+module" }), "worker.js");
+    let put;
+    try {
+      put = await fetch("https://api.cloudflare.com/client/v4/accounts/" +
+        accountId + "/workers/scripts/" + encodeURIComponent(name), {
+        method: "PUT", redirect: "manual",
+        signal: AbortSignal.timeout(60000),
+        headers: { Authorization: "Bearer " + token }, body: form });
+    } catch (e) { return json({ ok: false, error: "deploy-failed" }, 502); }
+    const data = await put.json().catch(() => null);
+    if (!put.ok || !(data && data.success)) {
+      return json({ ok: false, error: put.status === 401 || put.status === 403
+        ? "token-rejected" : "deploy-failed" }, put.status === 401 || put.status === 403 ? 401 : 502);
+    }
+    }
+    if (ownerState === null) {
+      newOwnerKey = generateOwnerKey();
+      const putSecret = await cfApi(token, "PUT",
+        "/accounts/" + accountId + "/workers/scripts/" +
+        encodeURIComponent(name) + "/secrets",
+        { name: "OWNER_KEY_HASH", text: await ownerKeyHash(newOwnerKey),
+          type: "secret_text" });
+      if (!putSecret.ok) {
+        return json({ ok: true, current: KHRAS_VERSION, latest,
+          ownerKeyFailed: true });
+      }
+    }
+    return json({ ok: true, current: KHRAS_VERSION, latest,
+      ...(latest <= KHRAS_VERSION ? { upToDate: true } : {}),
+      ...(newOwnerKey ? { ownerKey: newOwnerKey } : {}) });
+  } finally { updateInFlight = false; }
+}
+function updatePage(url) {
+  const hostLabel = url.hostname.endsWith(".workers.dev")
+    ? url.hostname.slice(0, -".workers.dev".length).split(".")[0] : "";
+  return new Response(UPDATE_PAGE.replace("__WORKER_NAME__", hostLabel)
+    .replace("__VERSION__", String(KHRAS_VERSION))
+    .replace('value="' + hostLabel + '"',
+      'value="' + hostLabel + '"' + (hostLabel ? " readonly" : "")),
+    { headers: SETUP_HEADERS });
 }
 
 const SETUP_HEADERS = {
@@ -3019,6 +3303,14 @@ export default {
     }
     if (url.pathname === "/setup" || url.pathname === "/api/setup") {
       return new Response("not found", { status: 404, headers: withSec() });
+    }
+    if ((request.method === "GET" || request.method === "HEAD") &&
+        url.pathname === "/update") return updatePage(url);
+    if (url.pathname === "/api/update/check" && request.method === "GET") {
+      return handleUpdateCheck(request, env);
+    }
+    if (url.pathname === "/api/update" && request.method === "POST") {
+      return handleUpdate(request, env, url);
     }
     if (url.pathname.startsWith("/ws/")) {
       if (!originOk(request, url)) {
