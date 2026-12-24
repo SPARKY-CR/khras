@@ -38,13 +38,26 @@ function roomCode() {
 // needed for Persian) is deliberately kept.
 function clean(value, max) {
   // Slice by code point so an emoji at the boundary is not split into a
-  // lone surrogate (which Telegram can reject, looping the retry).
-  return [...String(value || "")
-    .replace(/[\u0000-\u001f\u007f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, " ")
+  // lone surrogate (which Telegram can reject, looping the retry), and
+  // back off an incomplete ZWJ sequence / flag at the cut.
+  const cps = [...String(value || "")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "")
+    .replace(/[\u0000-\u001f\u007f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{E0000}-\u{E007F}]/gu, " ")
     .replace(/\s+/g, " ")
     // عنوان/اسم نباید لینک یا منشن قابل کلیک داخل پیام بات بسازد (فیشینگ/اسپم).
     .replace(/@/g, "@\u200c").replace(/:\/\//g, ":\u200c//")
-    .trim()].slice(0, max).join("");
+    .trim()].slice(0, max);
+  while (cps.length && cps[cps.length - 1] === "\u200d") {
+    cps.pop();
+    if (cps.length) cps.pop();
+  }
+  let ri = 0;
+  for (let i = cps.length - 1; i >= 0; i--) {
+    const cp = cps[i].codePointAt(0);
+    if (cp >= 0x1F1E6 && cp <= 0x1F1FF) ri++; else break;
+  }
+  if (ri % 2 === 1) cps.pop();
+  return cps.join("").trim();
 }
 
 // Constant-time comparison: hash both sides first so neither length nor the
@@ -77,7 +90,7 @@ function appBase(env) {
 }
 
 function markSeen(updateId) {
-  if (typeof updateId !== "number") return;
+  if (updateId === null || updateId === undefined) return;
   const now = Date.now();
   seenUpdates.delete(updateId);
   seenUpdates.set(updateId, now);
@@ -189,13 +202,47 @@ export default {
     if (Number(request.headers.get("Content-Length") || 0) > 1048576) {
       return new Response("too large", { status: 413 });
     }
+    // Chunked bodies without Content-Length are capped while streaming,
+    // not after buffering the whole thing.
+    let text;
+    try {
+      if (request.body && typeof request.body.getReader === "function") {
+        const reader = request.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > 1048576) {
+            try { await reader.cancel(); } catch (e) {}
+            return new Response("too large", { status: 413 });
+          }
+          chunks.push(value);
+        }
+        const buf = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+        text = new TextDecoder().decode(buf);
+      } else {
+        text = await request.text();
+        if (new TextEncoder().encode(text).length > 1048576) {
+          return new Response("too large", { status: 413 });
+        }
+      }
+    } catch (e) { return new Response("ok"); }
     let update;
-    try { update = await request.json(); } catch (e) { return new Response("ok"); }
+    try { update = JSON.parse(text); } catch (e) { return new Response("ok"); }
     if (!update || typeof update !== "object" || Array.isArray(update)) {
       return new Response("ok");
     }
-    const updateId = Number.isSafeInteger(update.update_id) && update.update_id >= 0
-      ? update.update_id : null;
+    // Dedupe whatever id shape arrives (negative/float/string ids from a
+    // forged or replayed update must not send twice); Telegram's own ids
+    // are positive integers.
+    const rawId = update.update_id;
+    const updateId = (typeof rawId === "number" && Number.isFinite(rawId)) ||
+        (typeof rawId === "string" && rawId.length > 0 && rawId.length <= 64)
+      ? rawId : null;
     // Already delivered successfully: ack so Telegram stops retrying.
     if (updateId !== null && seenUpdates.has(updateId)) return new Response("ok");
     // Same update is being sent right now (concurrent redelivery): ask

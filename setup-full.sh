@@ -39,6 +39,15 @@ if [ ! -f src/worker.js ] || [ ! -f wrangler.toml ]; then
   echo "setup.sh instead (bash + curl only)." >&2
   exit 1
 fi
+# A truncated clone must be refused before anything is created/deployed.
+for marker in "export class CallRoom" "export default" "const E2EE_CORE_JS" \
+              "const APP_JS" "const APP_CSS" "// KHRAS_SOURCE_END"; do
+  if ! grep -qF "$marker" src/worker.js; then
+    echo "Error: src/worker.js looks truncated (missing: $marker)." >&2
+    echo "Re-clone the repository and run setup again." >&2
+    exit 1
+  fi
+done
 
 API="https://api.cloudflare.com/client/v4"
 
@@ -181,7 +190,12 @@ import re
 i = pick("uid", "id", "appId", "keyId")
 s = pick("secret", "appSecret", "token", "key")
 if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", i):
-    i, s = "", ""
+    # Oversized safe-charset id: keep it (without the secret) so cleanup
+    # deletes the created resource instead of orphaning it silently.
+    if re.fullmatch(r"[A-Za-z0-9_-]+", i):
+        s = ""
+    else:
+        i, s = "", ""
 if any(ord(c) < 33 or ord(c) == 127 for c in s):
     s = ""  # unusable secret; id still printed so cleanup can delete it
 # Print the id even without a secret: the resource was created, and cleanup

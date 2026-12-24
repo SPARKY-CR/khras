@@ -19,11 +19,12 @@ globalThis.fetch = async (url, opts) => {
 };
 
 let seq = 0;
-const env = { BOT_TOKEN: "test-token", APP_URL: "https://example.workers.dev", WEBHOOK_SECRET: "s3cret" };
+const env = { BOT_TOKEN: "123456:fake-token-for-tests-0123456789", APP_URL: "https://example.workers.dev", WEBHOOK_SECRET: "s3cret" };
 function post(text, { secret = "s3cret", chat = -1000 - (++seq), updateId = 10000 + seq,
                       from = "دوست", userId = 700000 + seq, useEnv = env } = {}) {
   const headers = {};
   if (secret !== null) headers["X-Telegram-Bot-Api-Secret-Token"] = secret;
+  headers["Content-Type"] = "application/json";
   return bot.fetch(new Request("https://bot.example/", {
     method: "POST",
     headers,

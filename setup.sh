@@ -208,7 +208,11 @@ page_has_khras_marker() {
 }
 
 worker_source_ok() {
-  [[ "$1" == *"export class CallRoom"* && "$1" == *"export default"* ]]
+  # A truncated download must be refused, not deployed: sentinels spread
+  # through the file plus the end-of-source marker all have to be present.
+  [[ "$1" == *"export class CallRoom"* && "$1" == *"export default"* &&
+     "$1" == *"const E2EE_CORE_JS"* && "$1" == *"const APP_JS"* &&
+     "$1" == *"const APP_CSS"* && "$1" == *"// KHRAS_SOURCE_END"* ]]
 }
 
 # build_metadata WITH_MIGRATION — deploy metadata JSON on stdout.
@@ -282,10 +286,11 @@ if [ "$MODE" = "self-test" ]; then
   if page_has_khras_marker '<title>other</title>'; then
     echo "FAIL marker false positive"; exit 1
   fi
-  worker_source_ok 'export class CallRoom {} export default {}' \
+  worker_source_ok 'export class CallRoom {} export default {} const E2EE_CORE_JS=1; const APP_JS=1; const APP_CSS=1;
+// KHRAS_SOURCE_END' \
     || { echo "FAIL source ok"; exit 1; }
-  if worker_source_ok 'export default {}'; then
-    echo "FAIL source false positive"; exit 1
+  if worker_source_ok 'export class CallRoom {} export default {}'; then
+    echo "FAIL truncated source accepted"; exit 1
   fi
   # No heavyweight tool may be invoked: phone-light means bash + curl.
   self_src=$(<"$0")
@@ -668,7 +673,12 @@ sfu_body=$(api POST "/accounts/$ACCOUNT_ID/calls/apps" \
 SFU_APP_ID=$(json_pick "$sfu_body" uid id appId keyId)
 SFU_APP_SECRET=$(json_pick "$sfu_body" secret appSecret token key)
 unset sfu_body
-valid_resource_id "$SFU_APP_ID" || SFU_APP_ID=""
+if ! valid_resource_id "$SFU_APP_ID"; then
+  # Oversized/unusable id: the app was still created. Keep a safe-charset
+  # id so cleanup deletes it instead of orphaning it silently.
+  case "$SFU_APP_ID" in *[!A-Za-z0-9_-]*) SFU_APP_ID="" ;; esac
+  SFU_APP_SECRET=""
+fi
 [ -n "$SFU_APP_ID" ] && [ -n "$SFU_APP_SECRET" ] || {
   echo "SFU app creation failed. Token needs Cloudflare Realtime: Edit (see error above)." >&2
   exit 1; }
@@ -679,7 +689,10 @@ turn_body=$(api POST "/accounts/$ACCOUNT_ID/calls/turn_keys" \
 TURN_KEY_ID=$(json_pick "$turn_body" keyId uid id appId)
 TURN_KEY_SECRET=$(json_pick "$turn_body" token secret appSecret key)
 unset turn_body
-valid_resource_id "$TURN_KEY_ID" || TURN_KEY_ID=""
+if ! valid_resource_id "$TURN_KEY_ID"; then
+  case "$TURN_KEY_ID" in *[!A-Za-z0-9_-]*) TURN_KEY_ID="" ;; esac
+  TURN_KEY_SECRET=""
+fi
 if [ -n "$TURN_KEY_ID" ] && [ -z "$TURN_KEY_SECRET" ]; then
   echo "   TURN key response had no secret — deleting it, continuing STUN-only."
   if api DELETE "/accounts/$ACCOUNT_ID/calls/turn_keys/$TURN_KEY_ID" \
