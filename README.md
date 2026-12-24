@@ -39,7 +39,24 @@ Worker و Durable Object روی پلن رایگان‌اند. SFU و TURN با �
 
 ### راه‌اندازی
 
-چهار راه، از راحت به فنی:
+پنج راه، از راحت به فنی:
+
+**راه ۰ — بده ایجنتت انجام بدهد (راحت‌ترین):** این پرامپت را کپی کن و به ایجنت هوش مصنوعی خودت بده؛ خودش کلون و دیپلوی و راه‌اندازی و تست را انجام می‌دهد و در پایان لینک‌ها را می‌دهد. فقط توکن کم‌اجازه را از تو می‌خواهد (با لینک آماده). متن کامل در [`AGENT-SETUP.md`](AGENT-SETUP.md):
+
+```text
+خراس را برای من روی حساب Cloudflare خودم راه بینداز: https://github.com/SPARKY-CR/khras
+
+قوانین:
+- فقط از من یک توکن API کلادفلر با کمترین اجازه‌ها بخواه؛ لینک آماده‌ی ساختش را بده تا خودم بسازم: https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup
+  اجازه‌ها: Workers Scripts: Edit، Calls: Edit، Account Settings: Read؛ فقط همان یک حساب، کوتاه‌ترین انقضا.
+- توکن را هرگز در چت، لاگ، فایل، گیت یا هیچ سرویس دیگری نگذار و به هیچ‌کس نده؛ فقط با ورودی مخفی بگیر و مستقیم به Cloudflare و ورکر خودم برسان. اگر نمی‌توانی امن بگیری، از من بخواه خودم در صفحه‌ی راه‌اندازی ورکر خودم بچسبانم.
+- ریپو را کلون کن، README را بخوان و فقط یک Worker دیپلوی کن (نه ورکر جدا برای نصب).
+- راه‌اندازی را کامل کن: اپ SFU و کلید TURN بساز، secretها و توکن ذخیره‌شده را روی همان ورکر بگذار تا آپدیت بعدی فقط کلید مالک بخواهد.
+- نشانی ورکر را تا پایان نصب پخش نکن.
+- بعد از نصب بررسی کن: صفحه‌ی اصلی (لابی) باز شود، /owner پنل مالک بیاید و /update صفحه‌ی آپدیت بیاید؛ تست‌های ریپو را اجرا کن.
+- در پایان فقط این‌ها را به من بده: لینک خراس، لینک پنل مالک (/owner)، کلید مالک (یک بار نشان داده می‌شود؛ نگهش دارم)، و هشدار اینکه ورود پیش‌فرض پنل admin / khras است و در اولین ورود باید عوضش کنم.
+- اگر خطا شد: علت را ساده بگو، نیمه‌کاره رها نکن، منابع ساخته‌شده‌ی اضافی را پاک کن و قدم بعدی را بگو. توکن منقضی/کم‌اجازه، workers.dev فعال‌نشده و نام تکراری ورکر را بررسی کن.
+```
 
 **راه ۱ — دکمه‌ی یک‌کلیکی + راه‌اندازی داخل خود خراس (راحت‌ترین):** دکمه‌ی «Deploy to Cloudflare» بالای همین صفحه را بزنید، وارد حساب رایگان Cloudflare خودتان شوید و تأیید کنید؛ هیچ مقداری از شما خواسته نمی‌شود. بعد نشانی ورکرتان را باز کنید: تا وقتی مرکز تماس تنظیم نشده، خود خراس صفحه‌ی راه‌اندازی نشان می‌دهد. آنجا با [لینک آماده‌ی ساخت توکن](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup) یک توکن کم‌اجازه بسازید (اجازه‌ها از پیش انتخاب شده‌اند: Workers Scripts: Edit، Calls: Edit، Account Settings: Read؛ فقط همان یک حساب) و توکن را فقط در همان صفحه، روی ورکر خودتان بچسبانید. خراس خودش اپ SFU و کلید TURN را می‌سازد و secretهای خودش را می‌گذارد؛ بعد از آن صفحه‌ی راه‌اندازی برای همیشه قفل می‌شود. توکن به‌صورت secret روی همین ورکر شما ذخیره می‌شود تا آپدیت‌های بعدی فقط کلید مالک بخواهند و توکن تازه لازم نباشد؛ لاگ نمی‌شود و هر وقت خواستید از صفحه‌ی `/update` با دکمه‌ی «حذف توکن ذخیره‌شده» یا از داشبورد حذفش کنید. توکن را هرگز در هیچ صفحه‌ی دیگری نچسبانید.
 
@@ -179,7 +196,23 @@ The Worker and Durable Object run on the free plan. SFU and TURN share 1,000 GB/
 
 ### Setup
 
-Four ways, easiest first:
+Five ways, easiest first:
+
+**Way 0 — let your AI agent do it (easiest):** copy this prompt to your AI agent; it clones, deploys, sets up and tests everything and gives you the final links. It only asks you for a least-privilege token (ready-made link included). Full text in [`AGENT-SETUP.md`](AGENT-SETUP.md):
+
+```textSet up Khras for me on my own Cloudflare account: https://github.com/SPARKY-CR/khras
+
+Rules:
+- Ask me only for a least-privilege Cloudflare API token; give me this ready-made link so I create it myself: https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup
+  Permissions: Workers Scripts: Edit, Calls: Edit, Account Settings: Read; only that one account, shortest expiry.
+- Never put the token in chat, logs, files, git, or any other service, and never share it; take it only via hidden input and send it directly to Cloudflare and my own Worker. If you cannot take it safely, ask me to paste it myself into my own Worker's setup page.
+- Clone the repo, read the README, and deploy exactly one Worker (no separate installer Worker).
+- Complete setup: create the SFU app and TURN key, set the secrets and the stored token on that same Worker so future updates need only the owner key.
+- Do not share the Worker URL until setup is finished.
+- After setup verify: the main page (lobby) loads, /owner shows the owner panel, and /update shows the update page; run the repo tests.
+- At the end give me only: my Khras link, the owner panel link (/owner), the owner key (shown once; I must keep it), and the warning that the default panel login is admin / khras and I must change it on first login.
+- If something fails: explain the cause simply, do not leave it half-done, clean up extra resources you created, and tell me the next step. Check for an expired/under-privileged token, workers.dev not enabled, and a duplicate Worker name.
+```
 
 **Way 1 — one-click button + in-worker setup (easiest):** click "Deploy to Cloudflare" at the top of this page, sign in to your free Cloudflare account, and confirm; nothing is asked of you. Then open your Worker URL: until the call center is configured, Khras itself serves a setup page. There, create a least-privilege token with the [ready-made token link](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup) (permissions pre-selected: Workers Scripts: Edit, Calls: Edit, Account Settings: Read; that one account only) and paste the token only into that page, on your own Worker. Khras creates the SFU app and TURN key and sets its own secrets; after that the setup page locks forever. The token is stored as a secret on your Worker so future updates need only your owner key, not a fresh token; it is never logged, and you can delete it any time with “Delete stored token” on `/update` or in the dashboard. Never paste the token into any other page.
 

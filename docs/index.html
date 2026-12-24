@@ -126,6 +126,24 @@ svg.icn{width:24px;height:24px;color:var(--amber);stroke:var(--amber);fill:none;
     <div class="card"><span class="tag" data-i18n="tagManual">دستی</span><h3 data-i18n="host3h">راه‌اندازی دستی</h3><p data-i18n="host3p">کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.</p><code># mktemp + chmod 600, read -rs each secret (see README)
 npx wrangler deploy --secrets-file "$f"</code></div>
   </div>
+  <div class="setup" id="agentSetup">
+    <span class="tag" data-i18n="tagAgent" style="background:rgba(255,184,77,.15);color:var(--amber);border-radius:999px;padding:2px 12px;font-size:13px;font-weight:700">ایجنت هوش مصنوعی</span>
+    <h3 data-i18n="agentH">بده ایجنتت انجام بدهد</h3>
+    <p data-i18n="agentP">این پرامپت را کپی کن و به ایجنت خودت بده؛ خودش کلون، دیپلوی، راه‌اندازی و تست را انجام می‌دهد و در پایان لینک خراس و پنل مالک را می‌دهد. فقط توکن کم‌اجازه را از تو می‌خواهد.</p>
+    <textarea id="agentPrompt" readonly rows="8" style="width:100%;box-sizing:border-box;background:#0b0b0d;color:var(--text);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:14px;font:inherit;font-size:13px;line-height:1.9;resize:vertical">خراس را برای من روی حساب Cloudflare خودم راه بینداز: https://github.com/SPARKY-CR/khras
+
+قوانین:
+- فقط از من یک توکن API کلادفلر با کمترین اجازه‌ها بخواه؛ لینک آماده‌ی ساختش را بده تا خودم بسازم: https://dash.cloudflare.com/?to=/:account/api-tokens&amp;permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&amp;name=Khras%20setup
+  اجازه‌ها: Workers Scripts: Edit، Calls: Edit، Account Settings: Read؛ فقط همان یک حساب، کوتاه‌ترین انقضا.
+- توکن را هرگز در چت، لاگ، فایل، گیت یا هیچ سرویس دیگری نگذار و به هیچ‌کس نده؛ فقط با ورودی مخفی بگیر و مستقیم به Cloudflare و ورکر خودم برسان. اگر نمی‌توانی امن بگیری، از من بخواه خودم در صفحه‌ی راه‌اندازی ورکر خودم بچسبانم.
+- ریپو را کلون کن، README را بخوان و فقط یک Worker دیپلوی کن (نه ورکر جدا برای نصب).
+- راه‌اندازی را کامل کن: اپ SFU و کلید TURN بساز، secretها و توکن ذخیره‌شده را روی همان ورکر بگذار تا آپدیت بعدی فقط کلید مالک بخواهد.
+- نشانی ورکر را تا پایان نصب پخش نکن.
+- بعد از نصب بررسی کن: صفحه‌ی اصلی (لابی) باز شود، /owner پنل مالک بیاید و /update صفحه‌ی آپدیت بیاید؛ تست‌های ریپو را اجرا کن.
+- در پایان فقط این‌ها را به من بده: لینک خراس، لینک پنل مالک (/owner)، کلید مالک (یک بار نشان داده می‌شود؛ نگهش دارم)، و هشدار اینکه ورود پیش‌فرض پنل admin / khras است و در اولین ورود باید عوضش کنم.
+- اگر خطا شد: علت را ساده بگو، نیمه‌کاره رها نکن، منابع ساخته‌شده‌ی اضافی را پاک کن و قدم بعدی را بگو. توکن منقضی/کم‌اجازه، workers.dev فعال‌نشده و نام تکراری ورکر را بررسی کن.</textarea>
+    <p><button class="copybtn" id="copyAgent" type="button" aria-live="polite" data-i18n="copyAgentBtn">کپی پرامپت</button></p>
+  </div>
   <div class="setup" id="autoSetup">
     <span class="tag" data-i18n="tagAuto2" style="background:rgba(255,184,77,.15);color:var(--amber);border-radius:999px;padding:2px 12px;font-size:13px;font-weight:700">خودکار</span>
     <h3 data-i18n="setupH">نصب سبک، همه‌ی سیستم‌ها</h3>
@@ -187,7 +205,7 @@ fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس (Khras) — تماس گر�
  host1h:"دکمه‌ی یک‌کلیکی",host1p:"وارد حساب رایگان کلادفلر خودت شو و تأیید کن؛ هیچ مقداری خواسته نمی‌شود. بعد بلافاصله نشانی ورکرت را باز کن تا خود خراس با یک توکن کم‌اجازه همه‌چیز را بسازد؛ تا وقتی نصب تمام نشده نشانی را پخش نکن.",
  host2h:"نصب سبک، همه‌ی سیستم‌ها",host2p:"هرجا bash و curl باشد: ترموکس، لینوکس، مک، ویندوز با WSL یا Git Bash. هیچ‌چیز نصب نمی‌شود؛ یک دستور بزن تا خودش همه‌چیز را بسازد و لینک آماده را نشان دهد.",
  host3h:"راه‌اندازی دستی",host3p:"کلیدها را فقط به‌صورت secret بگذار، هرگز داخل کد؛ بعد با wrangler دیپلوی کن.",
-  tagAuto2:"خودکار",setupH:"نصب سبک، همه‌ی سیستم‌ها",
+  tagAuto2:"خودکار",tagAgent:"ایجنت هوش مصنوعی",agentH:"بده ایجنتت انجام بدهد",agentP:"این پرامپت را کپی کن و به ایجنت خودت بده؛ خودش کلون، دیپلوی، راه‌اندازی و تست را انجام می‌دهد و در پایان لینک خراس و پنل مالک را می‌دهد. فقط توکن کم‌اجازه را از تو می‌خواهد.",copyAgentBtn:"کپی پرامپت",setupH:"نصب سبک، همه‌ی سیستم‌ها",
   setupP:"این دستور را در ترموکس، لینوکس، مک یا ویندوز (WSL یا Git Bash) بزن؛ هیچ‌چیز نصب نمی‌شود (فقط bash و curl). اسکریپت سورس را از گیت‌هاب می‌گیرد، اپ تماس و کلید TURN را می‌سازد، خراس را دیپلوی می‌کند و لینک آماده را نشان می‌دهد.",
   copyBtn:"کپی دستور",copiedBtn:"کپی شد ✓",copyFail:"دستی کپی کن ↑",
   setupTokenH:"<b>توکن لازم:</b> یک توکن API کلادفلر با کمترین اجازه‌ها بساز، فقط برای همان یک حساب و با کوتاه‌ترین تاریخ انقضا:",
@@ -236,7 +254,7 @@ en:{dir:"ltr",lang:"en",btn:"فارسی",title:"Khras — free group calls on Cl
  host1h:"One-click button",host1p:"Sign in to your free Cloudflare account and confirm; nothing is asked. Then open your Worker URL right away and Khras itself builds everything with one least-privilege token; do not share the URL until setup is done.",
  host2h:"Lite setup, any system",host2p:"Anywhere bash and curl exist: Termux, Linux, macOS, Windows via WSL or Git Bash. Installs nothing; one command creates everything and prints your ready link.",
  host3h:"Manual setup",host3p:"Put keys only as secrets, never in code; then deploy with wrangler.",
-  tagAuto2:"Automatic",setupH:"Lite setup, any system",
+  tagAuto2:"Automatic",tagAgent:"AI agent",agentH:"Let your AI agent do it",agentP:"Copy this prompt to your AI agent; it clones, deploys, sets up and tests everything and gives you your Khras and owner-panel links. It only asks you for a least-privilege token.",copyAgentBtn:"Copy prompt",setupH:"Lite setup, any system",
   setupP:"Run this in Termux, Linux, macOS, or Windows (WSL or Git Bash); it installs nothing (only bash and curl). The script downloads the source from GitHub, creates the call app and TURN key, deploys Khras, and prints your ready link.",
   copyBtn:"Copy command",copiedBtn:"Copied ✓",copyFail:"Copy it manually ↑",
   setupTokenH:"<b>Token needed:</b> create a Cloudflare API token with least-privilege permissions only, scoped to that one account, with the shortest expiry allowed:",
@@ -300,6 +318,12 @@ document.getElementById("copySetup").addEventListener("click",async()=>{
 document.getElementById("langBtn").addEventListener("click",()=>{
   cur=(document.documentElement.lang==="fa")?"en":"fa"; apply(cur);
 });
+
+const AGENT_PROMPTS={fa:"خراس را برای من روی حساب Cloudflare خودم راه بینداز: https://github.com/SPARKY-CR/khras\n\nقوانین:\n- فقط از من یک توکن API کلادفلر با کمترین اجازه‌ها بخواه؛ لینک آماده‌ی ساختش را بده تا خودم بسازم: https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup\n  اجازه‌ها: Workers Scripts: Edit، Calls: Edit، Account Settings: Read؛ فقط همان یک حساب، کوتاه‌ترین انقضا.\n- توکن را هرگز در چت، لاگ، فایل، گیت یا هیچ سرویس دیگری نگذار و به هیچ‌کس نده؛ فقط با ورودی مخفی بگیر و مستقیم به Cloudflare و ورکر خودم برسان. اگر نمی‌توانی امن بگیری، از من بخواه خودم در صفحه‌ی راه‌اندازی ورکر خودم بچسبانم.\n- ریپو را کلون کن، README را بخوان و فقط یک Worker دیپلوی کن (نه ورکر جدا برای نصب).\n- راه‌اندازی را کامل کن: اپ SFU و کلید TURN بساز، secretها و توکن ذخیره‌شده را روی همان ورکر بگذار تا آپدیت بعدی فقط کلید مالک بخواهد.\n- نشانی ورکر را تا پایان نصب پخش نکن.\n- بعد از نصب بررسی کن: صفحه‌ی اصلی (لابی) باز شود، /owner پنل مالک بیاید و /update صفحه‌ی آپدیت بیاید؛ تست‌های ریپو را اجرا کن.\n- در پایان فقط این‌ها را به من بده: لینک خراس، لینک پنل مالک (/owner)، کلید مالک (یک بار نشان داده می‌شود؛ نگهش دارم)، و هشدار اینکه ورود پیش‌فرض پنل admin / khras است و در اولین ورود باید عوضش کنم.\n- اگر خطا شد: علت را ساده بگو، نیمه‌کاره رها نکن، منابع ساخته‌شده‌ی اضافی را پاک کن و قدم بعدی را بگو. توکن منقضی/کم‌اجازه، workers.dev فعال‌نشده و نام تکراری ورکر را بررسی کن.",en:"Set up Khras for me on my own Cloudflare account: https://github.com/SPARKY-CR/khras\n\nRules:\n- Ask me only for a least-privilege Cloudflare API token; give me this ready-made link so I create it myself: https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22b711942448db4b0aace44d1312f9fdb0%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22read%22%7D%5D&name=Khras%20setup\n  Permissions: Workers Scripts: Edit, Calls: Edit, Account Settings: Read; only that one account, shortest expiry.\n- Never put the token in chat, logs, files, git, or any other service, and never share it; take it only via hidden input and send it directly to Cloudflare and my own Worker. If you cannot take it safely, ask me to paste it myself into my own Worker's setup page.\n- Clone the repo, read the README, and deploy exactly one Worker (no separate installer Worker).\n- Complete setup: create the SFU app and TURN key, set the secrets and the stored token on that same Worker so future updates need only the owner key.\n- Do not share the Worker URL until setup is finished.\n- After setup verify: the main page (lobby) loads, /owner shows the owner panel, and /update shows the update page; run the repo tests.\n- At the end give me only: my Khras link, the owner panel link (/owner), the owner key (shown once; I must keep it), and the warning that the default panel login is admin / khras and I must change it on first login.\n- If something fails: explain the cause simply, do not leave it half-done, clean up extra resources you created, and tell me the next step. Check for an expired/under-privileged token, workers.dev not enabled, and a duplicate Worker name."};
+(function(){const ta=document.getElementById("agentPrompt"),btn=document.getElementById("copyAgent");if(!ta||!btn)return;
+function sync(){const l=document.documentElement.lang==="en"?"en":"fa";ta.value=AGENT_PROMPTS[l];ta.dir=l==="fa"?"rtl":"ltr";ta.style.textAlign=l==="fa"?"right":"left";}
+new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});sync();
+btn.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(ta.value);}catch(e){ta.select();document.execCommand("copy");}const old=btn.textContent;btn.textContent=document.documentElement.lang==="en"?"Copied \u2713":"کپی شد \u2713";setTimeout(()=>btn.textContent=old,1800);});})();
 </script>
 </body>
 </html>
