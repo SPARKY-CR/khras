@@ -51,7 +51,7 @@ check("no charAt(0) avatar initial left",
   !src.includes('initial.textContent = (name || "؟").trim().charAt(0);'));
 // فوکوس امن در هشدار بدون رمزنگاری = دکمه‌ی لغو
 check("e2ee warn focuses safe cancel button",
-  (src.match(/\$\("e2eeWarnCancel"\)\.focus\(\);/g) || []).length >= 2);
+  (src.match(/\$\("e2eeWarnCancel"\)\.focus\(\{ preventScroll: true \}\);/g) || []).length >= 2);
 // حرکت کمتر + فوکوس دیده‌شدنی صفحه‌کلید
 check("prefers-reduced-motion honoured",
   src.includes("@media (prefers-reduced-motion: reduce)"));
@@ -69,5 +69,7 @@ check("reaction labels localized",
 check("guest link lobby hides settings/delete/panel", src.includes('["lobbySettingsBtn","lobbyDeleteBtn","settingsUpdateBtn","settingsOwnerBtn"]') && src.includes("invitedHint"));
 check("creator rooms tracked", src.includes("khras-creator-rooms"));
 check("panel room info readable not JSON", !src.includes("JSON.stringify(d.room.settings)"));
+check("crowded 7-8 usage badge compact", src.includes('body.crowded #usageBadge') && src.includes('classList.toggle("crowded", remotes >= 6)'));
+check("more sheet opens at top without focus scroll", src.includes('querySelector(".sheet").scrollTop = 0') && src.includes('$("closeMoreBtn").focus({ preventScroll: true })'));
 console.log(passed + " passed, " + failed + " failed");
 process.exit(failed ? 1 : 0);

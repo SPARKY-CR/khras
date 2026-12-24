@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122502; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122503; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -5835,6 +5835,7 @@ function setStatus(text, quiet, keyed) {
 function layout() {
   var grid = $("grid"), remotes = peers.size;
   grid.dataset.remotes = remotes;
+  document.body.classList.toggle("crowded", remotes >= 6);
   grid.classList.toggle("audio-only", !!audioOnly);
   var spots = audioOnly ? [] :
     Array.prototype.slice.call(grid.querySelectorAll(".tile.spot"));
@@ -6878,7 +6879,7 @@ function connectWs(isReconnect) {
       passwordHintKey = msg.type === "password-rate" ? "passwordRate" : "passwordWrong";
       $("passwordHint").textContent = t(passwordHintKey);
       $("passwordSheet").hidden = false;
-      setTimeout(function () { $("passwordInput").focus(); }, 250);
+      setTimeout(function () { $("passwordInput").focus({ preventScroll: true }); }, 250);
     }
     else if (msg.type === "pending") {
       if (document.body.classList.contains("incall") && pc) {
@@ -7639,7 +7640,7 @@ $("chatBtn").onclick = function () {
   $("chatBtn").setAttribute("aria-label", t("chat"));
   fitChatSheet();
   var list = $("chatList"); list.scrollTop = list.scrollHeight;
-  setTimeout(function () { $("chatInput").focus(); }, 250);
+  setTimeout(function () { $("chatInput").focus({ preventScroll: true }); }, 250);
 };
 $("chatBackdrop").onclick = function () { $("chatSheet").hidden = true; };
 function showReaction(fromId, emoji) {
@@ -7668,8 +7669,8 @@ $("handBtn").onclick = function () {
   $("handBtn").setAttribute("aria-pressed", handUp ? "true" : "false");
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "hand", up: handUp }));
 };
-$("moreBtn").onclick = function () { syncMore(); renderPeople(); $("moreSheet").hidden = false;
-  $("closeMoreBtn").focus(); };
+$("moreBtn").onclick = function () { syncMore(); renderPeople(); $("moreSheet").hidden = false; $("moreSheet").querySelector(".sheet").scrollTop = 0;
+  $("closeMoreBtn").focus({ preventScroll: true }); };
 $("moreBackdrop").onclick = function () { $("moreSheet").hidden = true; };
 $("closeMoreBtn").onclick = function () { $("moreSheet").hidden = true; };
 $("lockBtn").onclick = function () {
@@ -7685,13 +7686,13 @@ $("usageToggleBtn").onclick = function () {
 };
 $("lobbySettingsBtn").onclick = function () {
   settingsMode = "lobby"; syncSettingsSheet(); $("settingsSheet").hidden = false;
-  $("closeSettingsBtn").focus();
+  $("closeSettingsBtn").focus({ preventScroll: true });
 };
 $("hostSettingsBtn").onclick = function () {
   if (!isHost) return;
   settingsMode = "room"; syncSettingsSheet();
   $("moreSheet").hidden = true; $("settingsSheet").hidden = false;
-  $("closeSettingsBtn").focus();
+  $("closeSettingsBtn").focus({ preventScroll: true });
 };
 $("settingsBackdrop").onclick = function () { $("settingsSheet").hidden = true; };
 $("closeSettingsBtn").onclick = function () { $("settingsSheet").hidden = true; };
@@ -8389,7 +8390,7 @@ function askPlainContinue(reasonKey) {
     e2eeWarnReasonKey = reasonKey;
     $("e2eeWarnText").textContent = t(reasonKey);
     $("e2eeWarnSheet").hidden = false;
-    $("e2eeWarnCancel").focus();
+    $("e2eeWarnCancel").focus({ preventScroll: true });
     return e2eeWarnPromise;
   }
   e2eeWarnPromise = new Promise(function (resolve) {
@@ -8397,7 +8398,7 @@ function askPlainContinue(reasonKey) {
     e2eeWarnReasonKey = reasonKey;
     $("e2eeWarnText").textContent = t(reasonKey);
     $("e2eeWarnSheet").hidden = false;
-    $("e2eeWarnCancel").focus();
+    $("e2eeWarnCancel").focus({ preventScroll: true });
   });
   return e2eeWarnPromise;
 }
@@ -8679,9 +8680,9 @@ document.addEventListener("keydown", function (e) {
   });
   if (!items.length) return;
   var first = items[0], last = items[items.length - 1];
-  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  else if (!open.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus({ preventScroll: true }); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus({ preventScroll: true }); }
+  else if (!open.contains(document.activeElement)) { e.preventDefault(); first.focus({ preventScroll: true }); }
 });
 $("copyLinkBtn").onclick = function () { copyText(location.href, "copied"); };
 $("copyCodeBtn").onclick = function () {
@@ -8711,12 +8712,12 @@ $("deleteRoomBtn").onclick = function () {
   lobbyDelete = false;
   $("moreSheet").hidden = true;
   $("deleteSheet").hidden = false;
-  $("deleteCancelBtn").focus();
+  $("deleteCancelBtn").focus({ preventScroll: true });
 };
 $("lobbyDeleteBtn").onclick = function () {
   lobbyDelete = true;
   $("deleteSheet").hidden = false;
-  $("deleteCancelBtn").focus();
+  $("deleteCancelBtn").focus({ preventScroll: true });
 };
 $("deleteBackdrop").onclick = function () { $("deleteSheet").hidden = true; };
 $("deleteCancelBtn").onclick = function () { $("deleteSheet").hidden = true; };
@@ -9152,6 +9153,18 @@ const APP_CSS = `
   #usageBadge.warn { border-color:rgba(255,107,94,.8); }
   #usageBadge.warn .uTitle { color:#ff8a7a; }
   #usageBadge.warn .uFill { background:var(--red); }
+  /* ۷-۸ نفر: نشان مصرف قرص تک‌خطی می‌شود تا روی اسم ردیف بالا نیفتد */
+  body.crowded #usageBadge { top:calc(104px + env(safe-area-inset-top));
+               max-width:min(64vw, 260px); border-radius:999px;
+               padding:5px 14px; padding-inline-end:48px; line-height:1.5; }
+  body.crowded #usageBadge .uDetail, body.crowded #usageBadge .uBar { display:none; }
+  body.crowded #usageBadge .uHide { top:50%; transform:translateY(-50%); }
+  /* منوی بیشتر میزبان بلند است؛ فشرده‌تر تا عنوان و دکمه‌ها با هم دیده شوند */
+  #moreSheet .sheet { max-height:94dvh; }
+  #moreSheet .actions { gap:7px; }
+  #moreSheet .actions button, #moreSheet .actions a.updateEntry { padding:11px 14px; }
+  #moreSheet .hint { margin-bottom:10px; }
+  #moreSheet .person { padding:8px 12px; }
   #approveCard { position:fixed; z-index:55; inset-inline:16px;
                  bottom:calc(96px + env(safe-area-inset-bottom));
                  max-width:430px; margin:0 auto; background:#141414;

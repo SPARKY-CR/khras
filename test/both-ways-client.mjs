@@ -652,6 +652,26 @@ async function visualTour(lang, viewport, prefix, full) {
     await sleep(500);
     await p.shot(tag + "-18-grid4");
     await p.checkNoOverflow(tag + " grid4");
+    // شبکه‌ی هشت نفره: نشان مصرف فشرده و بدون هم‌پوشانی با اسم ردیف بالا
+    for (const n of [5, 6, 7, 8]) {
+      await p.eval(`window.__deliver({ type: "peer-joined", peer: ${JSON.stringify(peer("p" + n, "Fake" + n))} })`);
+    }
+    await sleep(500);
+    await p.shot(tag + "-18b-grid8");
+    const crowded = await p.eval(`(() => {
+      const b = document.getElementById("usageBadge").getBoundingClientRect();
+      const labels = [...document.querySelectorAll("#grid .tile .label")]
+        .map(e => e.getBoundingClientRect()).filter(r => r.top < innerHeight / 2);
+      const overlap = labels.some(r => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top);
+      return { crowded: document.body.classList.contains("crowded"), overlap,
+        badgeH: Math.round(b.height) };
+    })()`);
+    check(tag + " grid8 usage badge compact no name overlap",
+      crowded.crowded && !crowded.overlap && crowded.badgeH <= 48, JSON.stringify(crowded));
+    for (const n of [5, 6, 7, 8]) {
+      await p.eval(`window.__deliver({ type: "peer-left", id: "p${n}" })`);
+    }
+    await sleep(300);
     await click(p, "moreBtn");
     await p.shot(tag + "-19-people-host");
     const personBtns = await p.eval(
