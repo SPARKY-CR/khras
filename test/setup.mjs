@@ -1,6 +1,6 @@
 // تست راه‌اندازی داخل خود ورکر: بدون secret صفحه‌ی نصب، با secret قفل.
 // اجرا آفلاین: node test/setup.mjs  (fetch کلادفلر جعلی است)
-import fs from "node:fs";
+import fs from "node:fs"; import crypto from "node:crypto";
 import worker from "../src/worker.js";
 
 let passed = 0, failed = 0;
@@ -161,17 +161,23 @@ function setupReq(body, headers = {}) {
   check("rejected token is 401", r.status === 401);
 }
 
-// empty panel creds -> default admin + must-change flag
+// empty panel creds -> admin + random initial password + must-change
 {
   const env = makeEnv(); mockCf();
   const r = await worker.fetch(setupReq({ token: TOKEN, username: "", password: "" }), env);
   const secs = calls.filter((c) => c.path.endsWith("/secrets")).map((c) => c.body);
   const user = secs.find((x) => x.name === "OWNER_USER");
   const flag = secs.find((x) => x.name === "OWNER_MUST_CHANGE");
-  check("empty creds set default admin + must-change", r.status === 200 &&
-    user && user.text === "admin" && flag && flag.text === "1");
-  check("default password never stored plaintext",
-    secs.every((x) => x.text !== "khras"));
+  const data = await r.clone().json();
+  const hash = secs.find((x) => x.name === "OWNER_PASS_HASH");
+  check("empty creds set admin + must-change + random initial password", r.status === 200 &&
+    user && user.text === "admin" && flag && flag.text === "1" &&
+    typeof data.initialPassword === "string" && data.initialPassword.length >= 20 &&
+    data.initialPassword !== "khras");
+  check("initial password stored only as matching PBKDF2 hash", !!hash &&
+    secs.every((x) => x.text !== data.initialPassword) &&
+    hash.text.split(":")[1] === crypto.pbkdf2Sync(data.initialPassword,
+      Buffer.from(hash.text.split(":")[0], "hex"), 100000, 32, "sha256").toString("hex"));
 }
 globalThis.fetch = realFetch;
 console.log(`\n${passed} passed, ${failed} failed`);

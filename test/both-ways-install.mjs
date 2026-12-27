@@ -224,7 +224,7 @@ await check("setup: partial/whitespace creds rejected (user-only, pass-only, spa
   assert.equal(cf.calls.length, 0, "no CF calls for rejected creds");
 });
 
-await check("setup: non-string username/password rejected, not silently default admin/khras", async () => {
+await check("setup: non-string username/password rejected, not silently random-initial", async () => {
   const { env } = makeEnv();
   const cf = installCf();
   const r = await post("/api/setup",

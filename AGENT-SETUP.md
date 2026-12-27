@@ -16,7 +16,7 @@ Copy this prompt and give it to your AI agent to set up Khras on your own Cloudf
 - راه‌اندازی را کامل کن: اپ SFU و کلید TURN بساز، secretها و توکن ذخیره‌شده را روی همان ورکر بگذار تا آپدیت بعدی فقط کلید مالک بخواهد.
 - نشانی ورکر را تا پایان نصب پخش نکن.
 - بعد از نصب بررسی کن: صفحه‌ی اصلی (لابی) باز شود، /owner پنل مالک بیاید و /update صفحه‌ی آپدیت بیاید؛ تست‌های ریپو را اجرا کن.
-- در پایان فقط این‌ها را به من بده: لینک خراس، لینک پنل مالک (/owner)، کلید مالک (یک بار نشان داده می‌شود؛ نگهش دارم)، و هشدار اینکه ورود پیش‌فرض پنل admin / khras است و در اولین ورود باید عوضش کنم.
+- در پایان فقط این‌ها را به من بده: لینک خراس، لینک پنل مالک (/owner)، کلید مالک (یک بار نشان داده می‌شود؛ نگهش دارم)، و رمز اولیه‌ی تصادفی پنل را اگر هنگام نصب ساخته شد فقط به خودم بده تا نگهش دارم و در اولین ورود عوضش کنم؛ هیچ رمز پیش‌فرض عمومی‌ای وجود ندارد.
 - اگر خطا شد: علت را ساده بگو، نیمه‌کاره رها نکن، منابع ساخته‌شده‌ی اضافی را پاک کن و قدم بعدی را بگو. توکن منقضی/کم‌اجازه، workers.dev فعال‌نشده و نام تکراری ورکر را بررسی کن.
 ```
 
@@ -33,6 +33,6 @@ Rules:
 - Complete setup: create the SFU app and TURN key, set the secrets and the stored token on that same Worker so future updates need only the owner key.
 - Do not share the Worker URL until setup is finished.
 - After setup verify: the main page (lobby) loads, /owner shows the owner panel, and /update shows the update page; run the repo tests.
-- At the end give me only: my Khras link, the owner panel link (/owner), the owner key (shown once; I must keep it), and the warning that the default panel login is admin / khras and I must change it on first login.
+- At the end give me only: my Khras link, the owner panel link (/owner), the owner key (shown once; I must keep it), and the random initial panel password if one was generated at setup, given only to me to keep and change on first login; there is no public default password.
 - If something fails: explain the cause simply, do not leave it half-done, clean up extra resources you created, and tell me the next step. Check for an expired/under-privileged token, workers.dev not enabled, and a duplicate Worker name.
 ```

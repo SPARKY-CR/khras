@@ -5,7 +5,7 @@
 // امنیت: session هر نفر فقط مال خودش است؛ اشتراک فقط روی trackهای اعلام‌شده‌ی
 // همان اتاق؛ نام trackها را سرور می‌سازد و پیام «published» از مرورگر پذیرفته نمی‌شود.
 
-const KHRAS_VERSION = 2026122503; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
+const KHRAS_VERSION = 2026122701; // نسخه‌ی ورکر؛ آپدیت داخل ورکر با همین مقایسه می‌شود
 const MAX_PEERS = 8;
 const MAX_UNJOINED = 4;
 const MAX_UNJOINED_PER_SOURCE = 3; // یک منبع همه‌ی جای ورود را نمی‌گیرد
@@ -3027,13 +3027,14 @@ a{color:#ffb84d}
 <label for="ownerUser" data-t="ownerUserL">نام کاربری پنل مالک (اختیاری)</label>
 <input id="ownerUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="admin">
 <label for="ownerPass" data-t="ownerPassL">رمز پنل مالک (اختیاری؛ حداقل ۸ نویسه)</label>
-<p class="warn" data-t="defaultWarn">⚠️ اگر نام کاربری و رمز پنل را خالی بگذاری، ورود پیش‌فرض پنل admin / khras است و در اولین ورود مجبوری عوضش کنی؛ تا عوضش نکنی هیچ کار دیگری در پنل نمی‌شود کرد. بلافاصله بعد از نصب وارد شو و عوضش کن، چون این رمز پیش‌فرض را همه می‌دانند.</p>
+<p class="warn" data-t="defaultWarn">⚠️ اگر نام کاربری و رمز پنل را خالی بگذاری، یک رمز اولیه‌ی تصادفی و مخصوص همین نصب ساخته می‌شود و در پایان نصب فقط یک بار نشان داده می‌شود؛ نام کاربری admin است. آن را نگه دار و در اولین ورود رمز خودت را بگذار؛ تا آن وقت هیچ کار دیگری در پنل نمی‌شود کرد.</p>
 <input id="ownerPass" type="password" autocomplete="new-password">
 <label for="account" data-t="accountL">شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)</label>
 <input id="account" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" data-t-ph="accountPh" placeholder="اختیاری">
 <button id="go" type="submit" data-t="go">بساز و راه بینداز</button>
 <div id="msg" role="status" aria-live="polite"></div>
 <p class="warn" id="ownerKeyBox" hidden></p>
+<p class="warn" id="ownerPassBox" hidden></p>
 <p><a id="openKhras" href="/" hidden data-t="openKhras">باز کردن خراس</a></p>
 </form>
 <p data-t="alt">راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.</p>
@@ -3046,7 +3047,7 @@ lead:"ورکر تو بالا آمده؛ فقط مرکز تماس (SFU) و کلی
 tokenH:"<b>۱) توکن کم‌اجازه بساز:</b> در داشبورد Cloudflare بخش API Tokens یک توکن تازه بساز، فقط برای همین یک حساب، با این سه اجازه:",
 dashLink:"ساختن توکن با همین اجازه‌ها (از پیش انتخاب‌شده)",
 warn:"این توکن را فقط همین‌جا، روی ورکر خودت بچسبان — نه در هیچ صفحه‌ی دیگری. توکن به‌صورت secret روی همین ورکر خودت ذخیره می‌شود تا آپدیت بعدی فقط کلید مالک بخواهد و توکن تازه لازم نباشد؛ لاگ نمی‌شود و به هیچ‌کس داده نمی‌شود. هر وقت خواستی، در صفحه‌ی آپدیت دکمه‌ی «حذف توکن ذخیره‌شده» را بزن یا توکن را در داشبورد حذف کن. برای امنیت، انقضای توکن را بلند نگیر و کلید مالک را نگه دار.",
-tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",ownerUserL:"نام کاربری پنل مالک (اختیاری)",ownerPassL:"رمز پنل مالک (اختیاری؛ حداقل ۸ نویسه)",defaultWarn:"⚠️ اگر نام کاربری و رمز پنل را خالی بگذاری، ورود پیش‌فرض پنل admin / khras است و در اولین ورود مجبوری عوضش کنی؛ تا عوضش نکنی هیچ کار دیگری در پنل نمی‌شود کرد. بلافاصله بعد از نصب وارد شو و عوضش کن، چون این رمز پیش‌فرض را همه می‌دانند.",
+tokenL:"۲) توکن را اینجا بچسبان",nameL:"نام ورکر",ownerUserL:"نام کاربری پنل مالک (اختیاری)",ownerPassL:"رمز پنل مالک (اختیاری؛ حداقل ۸ نویسه)",defaultWarn:"⚠️ اگر نام کاربری و رمز پنل را خالی بگذاری، یک رمز اولیه‌ی تصادفی و مخصوص همین نصب ساخته می‌شود و در پایان نصب فقط یک بار نشان داده می‌شود؛ نام کاربری admin است. آن را نگه دار و در اولین ورود رمز خودت را بگذار؛ تا آن وقت هیچ کار دیگری در پنل نمی‌شود کرد.",
 accountL:"شناسه‌ی حساب (فقط اگر توکن چند حساب دارد)",go:"بساز و راه بینداز",
 alt:"راه‌های دیگر نصب (ترموکس و اسکریپت) در README پروژه هست؛ آن‌ها هم همین کار را می‌کنند.",
 working:"در حال ساختن… چند ثانیه طول می‌کشد.",
@@ -3064,7 +3065,7 @@ lead:"Your Worker is up; only the call center (SFU) and TURN key remain. This pa
 tokenH:"<b>1) Create a least-privilege token:</b> in the Cloudflare dashboard under API Tokens, make a new token scoped to this one account with these three permissions:",
 dashLink:"Create the token with these permissions pre-selected",
 warn:"Paste this token only here, on your own Worker — nowhere else. It is stored as a secret on this Worker of yours so future updates need only your owner key, not a fresh token; it is never logged or given to anyone. Any time you want, use \u201cDelete stored token\u201d on the update page or delete the token in the dashboard. Keep its expiry reasonable and keep your owner key safe.",
-tokenL:"2) Paste the token here",nameL:"Worker name",ownerUserL:"Owner panel username (optional)",ownerPassL:"Owner panel password (optional; min 8 chars)",defaultWarn:"⚠️ If you leave the panel username/password empty, the default panel login is admin / khras and you must change it on first login; no other panel action works until you do. Log in and change it immediately after setup, because everyone knows this default password.",
+tokenL:"2) Paste the token here",nameL:"Worker name",ownerUserL:"Owner panel username (optional)",ownerPassL:"Owner panel password (optional; min 8 chars)",defaultWarn:"⚠️ If you leave the panel username/password empty, a random initial password unique to this install is generated and shown only once at the end of setup; the username is admin. Keep it and set your own password on first login; no other panel action works until you do.",
 accountL:"Account ID (only if the token covers several accounts)",go:"Create and start",
 alt:"Other install routes (Termux and script) are in the project README; they do the same job.",
 working:"Creating… this takes a few seconds.",
@@ -3111,6 +3112,8 @@ document.getElementById("setupForm").addEventListener("submit",async function(ev
       msg.className="ok";msg.textContent=t.done;
       if(data.ownerKey){var okb=document.getElementById("ownerKeyBox");okb.hidden=false;
         okb.textContent=(lang==="fa"?"کلید مالک (فقط همین یک بار دیده می‌شود؛ نگهش دار، برای آپدیت لازم است): ":"Owner key (shown only once; keep it, needed for updates): ")+data.ownerKey;}
+      if(data.initialPassword){var opb=document.getElementById("ownerPassBox");opb.hidden=false;
+        opb.textContent=(lang==="fa"?"ورود اولیه‌ی پنل مالک (فقط همین یک بار دیده می‌شود؛ نگهش دار و در اولین ورود رمز خودت را بگذار): admin / ":"Initial owner panel login (shown only once; keep it and set your own password on first login): admin / ")+data.initialPassword;}
       // خودکار منتقل نمی‌شویم: اول توکن حذف شود، بعد کاربر خودش باز کند.
       var open=document.getElementById("openKhras"),tries=0;
       (function poll(){
@@ -3181,6 +3184,11 @@ function generateOwnerKey() {
   const b = new Uint8Array(24); crypto.getRandomValues(b);
   let bin = ""; for (const x of b) bin += String.fromCharCode(x);
   return "khras-owner-" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function generateInitialOwnerPassword() {
+  const b = new Uint8Array(18); crypto.getRandomValues(b);
+  let bin = ""; for (const x of b) bin += String.fromCharCode(x);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 async function ownerKeyHash(key) { return sha256Hex("khras-owner-key:" + key); }
 async function ownerKeyOk(env, provided) {
@@ -3269,23 +3277,25 @@ async function handleSetup(request, env, url) {
     ? parsed.body.name.trim() : hostLabel;
   if (!SETUP_NAME_RE.test(name)) return json({ ok: false, error: "bad-name" }, 400);
   if (hostLabel && name !== hostLabel) return json({ ok: false, error: "name-mismatch" }, 400);
-  // نوع اشتباه نام/رمز بی‌صدا به پیش‌فرض admin/khras تبدیل نمی‌شود.
+  // نوع اشتباه نام/رمز بی‌صدا به رمز اولیه‌ی تصادفی تبدیل نمی‌شود.
   if ((parsed.body.username !== undefined && typeof parsed.body.username !== "string") ||
       (parsed.body.password !== undefined && typeof parsed.body.password !== "string")) {
     return json({ ok: false, error: "bad-credentials" }, 400);
   }
   let ownerUser = typeof parsed.body.username === "string" ? parsed.body.username.trim() : "";
   let ownerPass = typeof parsed.body.password === "string" ? parsed.body.password : "";
-  // هر دو خالی یعنی ورود پیش‌فرض admin/khras با تغییر اجباری در اولین
-  // ورود؛ فقط یکی از آن‌ها، یا رمز فاصله‌ای، رد است.
+  // هر دو خالی یعنی نام admin با رمز اولیه‌ی تصادفیِ مخصوص همین نصب و
+  // تغییر اجباری در اولین ورود؛ فقط یکی از آن‌ها، یا رمز فاصله‌ای، رد است.
+  // هیچ رمز عمومی/ثابتی وجود ندارد که غریبه زودتر از مالک با آن وارد شود.
   const ownerDefault = !ownerUser && !ownerPass;
   if (!ownerDefault && (!ownerUser || !ownerPass)) {
     return json({ ok: false, error: "bad-credentials" }, 400);
   }
-  if (ownerDefault) { ownerUser = DEFAULT_OWNER_USER; ownerPass = DEFAULT_OWNER_PASS; }
+  const initialPassword = ownerDefault ? generateInitialOwnerPassword() : "";
+  if (ownerDefault) { ownerUser = DEFAULT_OWNER_USER; ownerPass = initialPassword; }
   if (!OWNER_USER_RE.test(ownerUser)) return json({ ok: false, error: "bad-username" }, 400);
   if (!ownerDefault && (ownerPass.length < 8 || ownerPass.length > 128 ||
-      ownerPass !== ownerPass.trim() || ownerPass === DEFAULT_OWNER_PASS)) {
+      ownerPass !== ownerPass.trim() || ownerPass.toLowerCase() === "khras")) {
     return json({ ok: false, error: "weak-password" }, 400);
   }
   if (parsed.body.accountId !== undefined &&
@@ -3445,6 +3455,7 @@ async function handleSetup(request, env, url) {
       }
     }
     return json({ ok: true, ownerKey, turn: !!(turnId && turnSecret && !orphanTurn),
+      ...(initialPassword ? { initialPassword } : {}),
       ...(orphanTurn ? { orphanTurn } : {}) });
   } finally {
     stopRenew();
@@ -3508,6 +3519,7 @@ a{color:#ffb84d}.top{display:flex;justify-content:space-between;align-items:cent
 <button id="revoke" type="button" data-t="revoke" style="background:none;border:1px solid #7a3a3a;color:#ff8a80">حذف توکن ذخیره‌شده</button>
 <div id="msg" role="status" aria-live="polite"></div>
 <p class="warn" id="ownerKeyBox" hidden></p>
+<p class="warn" id="ownerPassBox" hidden></p>
 <p><a href="/" data-t="openKhras">باز کردن خراس</a></p>
 </form></main><script>
 var T={fa:{dir:"rtl",lang:"fa",btn:"English",title:"خراس — آپدیت",brand:"خراس",
@@ -3842,10 +3854,9 @@ function updatePage(url) {
 // ورود با نام کاربری+رمز (هش PBKDF2 نمک‌دار به‌صورت secret) یا کلید مالک
 // برای بازیابی. نشست کوکی httpOnly امضاشده است؛ تغییر رمز نشست‌ها را باطل می‌کند.
 const OWNER_USER_RE = /^[A-Za-z0-9_.-]{3,32}$/;
-// ورود پیش‌فرض پنل وقتی مالک نام/رمز نگذاشته: فقط برای اولین ورود است و
-// نشستش «فقط تغییر رمز» است؛ هیچ اکشن دیگری در پنل با آن انجام نمی‌شود.
+// نام کاربری اولیه وقتی مالک نام/رمز نگذاشته admin است، ولی رمزش تصادفی و
+// مخصوص همان نصب است؛ هیچ رمز ثابت/عمومی‌ای برای ورود وجود ندارد.
 const DEFAULT_OWNER_USER = "admin";
-const DEFAULT_OWNER_PASS = "khras";
 function ownerHasCreds(env) {
   return !!(env && typeof env.OWNER_USER === "string" &&
     OWNER_USER_RE.test(env.OWNER_USER.trim()) &&
@@ -3856,7 +3867,7 @@ function ownerMustChange(env) {
   return !ownerHasCreds(env) || (env && env.OWNER_MUST_CHANGE === "1");
 }
 // نام‌ورمز پنل: تغییر رمز در DO مالک ذخیره می‌شود تا نصب‌های قدیمیِ بدون
-// توکن ذخیره‌شده هم بتوانند رمز پیش‌فرض را عوض کنند؛ secretها مقدار اولیه‌اند.
+// توکن ذخیره‌شده هم بتوانند رمز اولیه را عوض کنند؛ secretها مقدار اولیه‌اند.
 async function ownerCreds(env) {
   try {
     const stub = env.ROOMS.get(env.ROOMS.idFromName("__owner__"));
@@ -3892,9 +3903,13 @@ async function ownerPassOk(env, user, password, creds) {
     { name: "PBKDF2", hash: "SHA-256", salt: hexToBytes(salt), iterations: PW_PBKDF2_ITER }, key, 256);
   const hash = bytesToHex(new Uint8Array(bits));
   if (!creds || !creds.passHash) {
-    // نصب قدیمی/بدون نام‌ورمز: فقط ورود پیش‌فرض، آن هم تغییر-اجباری.
-    return user === DEFAULT_OWNER_USER && String(password || "") === DEFAULT_OWNER_PASS;
+    // نصب قدیمی/بدون نام‌ورمز هیچ رمز عمومی‌ای ندارد؛ فقط کلید مالک راه
+    // ورود و گذاشتن نام‌ورمز است.
+    return false;
   }
+  // نصب‌های قدیمیِ هنوز تغییرنداده ممکن است هش رمز عمومی قدیمی را داشته
+  // باشند؛ آن رمز دیگر هرگز پذیرفته نمی‌شود و بازیابی با کلید مالک است.
+  if (creds.mustChange && String(password || "").toLowerCase() === "khras") return false;
   return !!(m && storedUser && user === storedUser && timingSafeEqualHex(hash, m[2]));
 }
 async function ownerSessionSig(env, payload, creds) {
@@ -4045,7 +4060,7 @@ async function handleOwnerPassword(request, env, url) {
     const password = typeof body.password === "string" ? body.password : "";
     if (!OWNER_USER_RE.test(username)) return json({ ok: false, error: "bad-username" }, 400);
     if (password.length < 8 || password.length > 128 ||
-        password !== password.trim() || password === DEFAULT_OWNER_PASS) {
+        password !== password.trim() || password.toLowerCase() === "khras") {
       return json({ ok: false, error: "weak-password" }, 400);
     }
     const passHash = await ownerPassRecord(password);
@@ -4110,10 +4125,10 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <button data-t="login" type="submit">ورود</button>
 <hr class="divider"><label data-t="recoverL" for="ownerKey">یا کلید مالک (بازیابی)</label><input id="ownerKey" type="password" placeholder="khras-owner-...">
 <button class="ghost" data-t="recover" id="recoverBtn" type="button">ورود با کلید مالک</button>
-<p class="hint" data-t="defaultHint">اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.</p>
+<p class="hint" data-t="defaultHint">اگر هنگام نصب نام کاربری و رمز نگذاشتی، رمز اولیه‌ی تصادفی همان نصب را با نام admin بزن؛ اگر نداری‌اش، با کلید مالک وارد شو و نام‌ورمز بگذار.</p>
 </form>
 <section class="card" id="changeCard" hidden>
-<p data-t="mustChange">⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند.</p>
+<p data-t="mustChange">⚠️ با رمز اولیه وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند.</p>
 <label data-t="newUserL" for="chgUser">نام کاربری تازه</label><input id="chgUser" autocapitalize="none" value="admin">
 <label data-t="newPassL" for="chgPass">رمز تازه (حداقل ۸ نویسه)</label><input id="chgPass" type="password" autocomplete="new-password">
 <button id="chgBtn" data-t="changePw" type="button">تغییر نام کاربری/رمز</button>
@@ -4154,8 +4169,8 @@ button.ghost{background:none;border:1px solid #3a3a3a;color:#f5f5f5}button.dange
 <p><a href="/" data-t="open">باز کردن خراس</a> · <a href="/update" data-t="updatePage">صفحه‌ی آپدیت</a></p></div>
 </section><div id="msg" role="status" aria-live="polite"></div>
 </main><script>
-var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",secCreate:"ساخت اتاق",createSteps:"۱) اتاق بساز &nbsp; ۲) لینک رو کپی کن و بفرست &nbsp; ۳) خودت وارد شو",createRoom:"➕ ساخت اتاق تازه",roomCodeL:"کد اتاق",copyCode:"کپی کد",roomLinkL:"لینک دعوت",copyLink:"کپی لینک",openRoom:"ورود به اتاق",copied:"کپی شد ✓",secStatus:"وضعیت",secUpdate:"آپدیت و توکن",secRoom:"اتاق",secSecurity:"امنیت",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",priv:"خصوصی",pub:"عمومی",encOn:"رمزنگاری روشن",encOff:"رمزنگاری خاموش",maxPeople:"حداکثر",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، ورود پیش‌فرض admin / khras است؛ در اولین ورود باید عوضش کنی.",mustChange:"⚠️ با رمز پیش‌فرض وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
-en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",secCreate:"Create a room",createSteps:"1) Create &nbsp; 2) Copy and send the link &nbsp; 3) Join",createRoom:"➕ Create a new room",roomCodeL:"Room code",copyCode:"Copy code",roomLinkL:"Invite link",copyLink:"Copy link",openRoom:"Open room",copied:"Copied ✓",secStatus:"Status",secUpdate:"Update & token",secRoom:"Room",secSecurity:"Security",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",priv:"private",pub:"public",encOn:"encryption on",encOff:"encryption off",maxPeople:"max",defaultHint:"If you set no username/password at setup, the default login is admin / khras; you must change it on first login.",mustChange:"⚠️ You logged in with the default password. Set a new username and password before anything else; no other panel action works until you do."}};
+var T={fa:{dir:"rtl",lang:"fa",btn:"English",brand:"خراس",h1:'پنل <span class="amber">مالک</span>',userL:"نام کاربری",passL:"رمز",login:"ورود",recoverL:"یا کلید مالک (بازیابی)",recover:"ورود با کلید مالک",secCreate:"ساخت اتاق",createSteps:"۱) اتاق بساز &nbsp; ۲) لینک رو کپی کن و بفرست &nbsp; ۳) خودت وارد شو",createRoom:"➕ ساخت اتاق تازه",roomCodeL:"کد اتاق",copyCode:"کپی کد",roomLinkL:"لینک دعوت",copyLink:"کپی لینک",openRoom:"ورود به اتاق",copied:"کپی شد ✓",secStatus:"وضعیت",secUpdate:"آپدیت و توکن",secRoom:"اتاق",secSecurity:"امنیت",version:"نسخه",latest:"آخرین نسخه",storedToken:"توکن ذخیره‌شده",turn:"TURN",usage:"مصرف این ماه",roomSummary:"کنترل اتاق دست میزبان است: قفل، رمز، خصوصی/عمومی، حداکثر نفر، چت، اخراج و حذف اتاق. پیش‌فرض: خصوصی، رمزنگاری روشن، حداکثر ۸ نفر.",update:"آپدیت خراس",revoke:"حذف توکن ذخیره‌شده",roomL:"کد اتاق برای بررسی/حذف",roomCheck:"بررسی اتاق",deleteRoom:"حذف این اتاق برای همه",newUserL:"نام کاربری تازه",newPassL:"رمز تازه (حداقل ۸ نویسه)",changePw:"تغییر نام کاربری/رمز",logout:"خروج",open:"باز کردن خراس",updatePage:"صفحه‌ی آپدیت",yes:"هست",no:"نیست",bad:"ورود نشد؛ نام کاربری/رمز یا کلید مالک را بررسی کن.",locked:"تلاش زیاد شد؛ چند دقیقه صبر کن.",done:"انجام شد.",confirmDel:"این اتاق برای همه حذف شود؟",confirmRevoke:"توکن ذخیره‌شده حذف شود؟",pwDone:"رمز عوض شد؛ دوباره وارد شو.",people:"نفر حاضر",pending:"منتظر تأیید",priv:"خصوصی",pub:"عمومی",encOn:"رمزنگاری روشن",encOff:"رمزنگاری خاموش",maxPeople:"حداکثر",defaultHint:"اگر هنگام نصب نام کاربری و رمز نگذاشتی، رمز اولیه‌ی تصادفی همان نصب را با نام admin بزن؛ اگر نداری‌اش، با کلید مالک وارد شو و نام‌ورمز بگذار.",mustChange:"⚠️ با رمز اولیه وارد شدی. پیش از هر کار دیگری در پنل، نام کاربری و رمز تازه بگذار؛ تا آن وقت هیچ بخش دیگری از پنل کار نمی‌کند."},
+en:{dir:"ltr",lang:"en",btn:"فارسی",brand:"Khras",h1:'<span class="amber">Owner</span> panel',userL:"Username",passL:"Password",login:"Log in",recoverL:"Or owner key (recovery)",recover:"Log in with owner key",secCreate:"Create a room",createSteps:"1) Create &nbsp; 2) Copy and send the link &nbsp; 3) Join",createRoom:"➕ Create a new room",roomCodeL:"Room code",copyCode:"Copy code",roomLinkL:"Invite link",copyLink:"Copy link",openRoom:"Open room",copied:"Copied ✓",secStatus:"Status",secUpdate:"Update & token",secRoom:"Room",secSecurity:"Security",version:"Version",latest:"Latest version",storedToken:"Stored token",turn:"TURN",usage:"Usage this month",roomSummary:"Room controls belong to the host: lock, password, private/public, max people, chat, kick and delete room. Defaults: private, encryption on, max 8.",update:"Update Khras",revoke:"Delete stored token",roomL:"Room code to inspect/delete",roomCheck:"Inspect room",deleteRoom:"Delete this room for everyone",newUserL:"New username",newPassL:"New password (min 8 chars)",changePw:"Change username/password",logout:"Log out",open:"Open Khras",updatePage:"Update page",yes:"yes",no:"no",bad:"Login failed; check username/password or owner key.",locked:"Too many attempts; wait a few minutes.",done:"Done.",confirmDel:"Delete this room for everyone?",confirmRevoke:"Delete the stored token?",pwDone:"Password changed; log in again.",people:"present",pending:"pending approval",priv:"private",pub:"public",encOn:"encryption on",encOff:"encryption off",maxPeople:"max",defaultHint:"If you set no username/password at setup, use that install's random initial password with username admin; if you no longer have it, log in with the owner key and set credentials.",mustChange:"⚠️ You logged in with the initial password. Set a new username and password before anything else; no other panel action works until you do."}};
 var lang="fa";try{var q=new URLSearchParams(location.search).get("lang");lang=q==="en"||q==="fa"?q:(localStorage.getItem("khras-lang")==="en"?"en":"fa");}catch(e){}
 function apply(){var t=T[lang];document.documentElement.lang=t.lang;document.documentElement.dir=t.dir;document.getElementById("langBtn").textContent=t.btn;
 document.querySelectorAll("[data-t]").forEach(function(el){el.innerHTML=t[el.getAttribute("data-t")];});try{localStorage.setItem("khras-lang",lang)}catch(e){}}
